@@ -7,11 +7,13 @@ import '../../api/housekeeping_api.dart';
 import '../../state/auth_store.dart';
 import '../../theme.dart';
 import '../../util/fmt.dart';
-import '../../widgets/homi.dart';
+import '../../widgets/kiosk_art.dart';
+import '../../widgets/kiosk_ui.dart';
+import 'roomboy_ui.dart';
 
-/// Cleaning in progress (web screen 33): a timer against the target, the
-/// checklist, and the two outcomes — ready, or a problem with a note. The violet
-/// top edge marks a cleaning in progress (DESIGN_SYSTEM §0).
+/// Cleaning in progress (web screen 33): an orange header — orange marks a
+/// cleaning in progress in the app — with a live timer ring against the
+/// target, the checklist, and the two outcomes: ready, or a problem with a note.
 class CleaningScreen extends StatefulWidget {
   const CleaningScreen({super.key, required this.auth, required this.taskId});
 
@@ -28,6 +30,7 @@ class _CleaningScreenState extends State<CleaningScreen> {
   final Set<int> _ticked = {};
   bool _loading = true;
   bool _busy = false;
+  String? _done; // the success message, once finished as ready
   String? _error;
   Timer? _ticker;
 
@@ -36,7 +39,9 @@ class _CleaningScreenState extends State<CleaningScreen> {
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 20), (_) => setState(() {}));
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
     _load();
   }
 
@@ -62,8 +67,19 @@ class _CleaningScreenState extends State<CleaningScreen> {
     try {
       final res = await _api.finish(widget.taskId, ready: ready, problemNote: note);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message'] as String? ?? 'Saved.')));
-      Navigator.of(context).pop();
+      final message = res['message'] as String? ?? 'Saved.';
+      if (ready) {
+        // A moment to enjoy it, then back to the queue.
+        setState(() {
+          _busy = false;
+          _done = message;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 1700));
+        if (mounted) Navigator.of(context).pop();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        Navigator.of(context).pop();
+      }
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _busy = false);
@@ -74,30 +90,56 @@ class _CleaningScreenState extends State<CleaningScreen> {
 
   Future<void> _reportProblem() async {
     final controller = TextEditingController();
-    final note = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: HomiColors.card,
-        title: const Text('Report a problem', style: TextStyle(color: HomiColors.ink, fontWeight: FontWeight.w600)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final note = await showRoomboySheet<String>(
+      context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: HomiColors.warn50, borderRadius: BorderRadius.circular(14)),
+                  child: const Icon(Icons.build_outlined, color: HomiColors.warn, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text('Report a problem', style: TextStyle(color: HomiColors.ink, fontSize: 20, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Text('Room ${_task?['room']} goes to Maintenance instead of Available. An admin returns it when it is fixed.',
-                style: const TextStyle(color: HomiColors.muted, fontSize: 13)),
-            const SizedBox(height: 12),
-            TextField(controller: controller, autofocus: true, maxLength: 255, maxLines: 3,
-                decoration: const InputDecoration(hintText: 'What is wrong?')),
+                style: const TextStyle(color: HomiColors.muted, fontSize: 14.5, height: 1.4)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              maxLength: 255,
+              maxLines: 3,
+              onChanged: (_) => setSheet(() {}),
+              style: const TextStyle(color: HomiColors.ink, fontSize: 16),
+              decoration: InputDecoration(
+                hintText: 'What is wrong? e.g. aircon not cooling',
+                filled: true,
+                fillColor: HomiColors.bg,
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: HomiColors.warn, width: 1.5)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            KioskButton(
+              label: 'Send to maintenance',
+              icon: Icons.send_rounded,
+              onPressed: controller.text.trim().isEmpty ? null : () => Navigator.pop(context, controller.text.trim()),
+            ),
+            const SizedBox(height: 10),
+            SoftButton(label: 'Cancel', icon: Icons.close_rounded, onPressed: () => Navigator.pop(context)),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(96, 44)),
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Send to maintenance'),
-          ),
-        ],
       ),
     );
     if (note != null && note.isNotEmpty) await _finish(ready: false, note: note);
@@ -105,121 +147,277 @@ class _CleaningScreenState extends State<CleaningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final room = _task?['room'];
-    final startedAt = _task?['started_at'] as String?;
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: startedAt == null ? kToolbarHeight : 60,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(room == null ? 'Cleaning' : 'Room $room', style: const TextStyle(color: HomiColors.ink, fontWeight: FontWeight.w600, fontSize: 16)),
-            if (startedAt != null)
-              Text('Started ${timeOf(startedAt)}', style: const TextStyle(color: HomiColors.muted, fontSize: 12.5)),
-          ],
-        ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(3),
-          child: ColoredBox(color: HomiColors.violet, child: SizedBox(height: 3, width: double.infinity)),
-        ),
-      ),
+    final body = Scaffold(
+      backgroundColor: HomiColors.bg,
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KeyCardLoader(size: 110))
           : _error != null
-              ? Center(child: Text(_error!, style: const TextStyle(color: HomiColors.muted)))
+              ? _errorView()
               : _content(),
+      bottomNavigationBar: _loading || _error != null
+          ? null
+          : KioskBottomBar(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KioskButton(label: 'Room is ready', icon: Icons.check_rounded, onPressed: _busy || _done != null ? null : () => _finish(ready: true)),
+                  const SizedBox(height: 10),
+                  SoftButton(
+                    label: 'Report a problem',
+                    icon: Icons.report_problem_outlined,
+                    tone: HomiColors.warn,
+                    onPressed: _busy || _done != null ? null : _reportProblem,
+                  ),
+                ],
+              ),
+            ),
+    );
+
+    return Stack(
+      children: [
+        RoomboyWidth(child: BusyOverlay(busy: _busy, label: 'Saving…', child: body)),
+        if (_done != null) Positioned.fill(child: _DoneOverlay(room: '${_task?['room']}', message: _done!)),
+      ],
     );
   }
 
+  Widget _errorView() => Column(
+        children: [
+          RoomboyHeader(
+            cleaning: true,
+            child: Row(children: [
+              HeaderIconButton(icon: Icons.arrow_back_rounded, label: 'Back', onTap: () => Navigator.of(context).maybePop()),
+            ]),
+          ),
+          Expanded(child: Center(child: Text(_error!, style: const TextStyle(color: HomiColors.muted)))),
+        ],
+      );
+
   Widget _content() {
     final checklist = (_data?['checklist'] as List<dynamic>? ?? const []).cast<String>();
-    final target = _data?['target_minutes'] as int?;
-    final elapsed = minutesSince(_task?['started_at'] as String?);
-    final over = target != null && elapsed > target;
-
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
       children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
+        _header(checklist.length),
+        if (checklist.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+            child: SectionTitle('Before you finish', trailing: '${_ticked.length} of ${checklist.length} done'),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: KioskCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  for (var i = 0; i < checklist.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 64, color: HomiColors.row),
+                    _checkRow(i, checklist[i]),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _header(int items) {
+    final room = _task?['room'];
+    final type = _task?['type'] as String?;
+    final startedAt = _task?['started_at'] as String?;
+    final target = _data?['target_minutes'] as int?;
+    final started = startedAt == null ? null : DateTime.tryParse(startedAt)?.toLocal();
+    final elapsed = started == null ? Duration.zero : DateTime.now().difference(started);
+    final secs = elapsed.isNegative ? 0 : elapsed.inSeconds;
+    final over = target != null && secs > target * 60;
+    final progress = target == null || target == 0 ? 0.0 : (secs / (target * 60)).clamp(0.0, 1.0);
+
+    return RoomboyHeader(
+      cleaning: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              HomiCard(
-                padding: const EdgeInsets.all(18),
+              HeaderIconButton(icon: Icons.arrow_back_rounded, label: 'Back to the queue', onTap: () => Navigator.of(context).maybePop()),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12)),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 44, height: 44, alignment: Alignment.center,
-                      decoration: BoxDecoration(color: HomiColors.violet50, borderRadius: BorderRadius.circular(10)),
-                      child: const Icon(Icons.cleaning_services_outlined, color: HomiColors.violet, size: 22),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Room ${_task?['room']}',
-                              style: const TextStyle(color: HomiColors.ink, fontWeight: FontWeight.w600, fontSize: 19)),
-                          Text('${_task?['type'] ?? ''}', style: const TextStyle(color: HomiColors.muted, fontSize: 13.5)),
-                        ],
-                      ),
-                    ),
-                    if (_task?['started_at'] != null)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text('$elapsed min',
-                              style: TextStyle(color: over ? HomiColors.warn : HomiColors.ink, fontWeight: FontWeight.w600, fontSize: 18, fontFeatures: tabular)),
-                          if (target != null)
-                            Text('target $target', style: TextStyle(color: over ? HomiColors.warn : HomiColors.muted, fontSize: 11.5)),
-                        ],
-                      ),
+                    const PulseDot(color: Colors.white, size: 7),
+                    Text('Cleaning', style: TextStyle(color: Colors.white.withValues(alpha: 0.95), fontSize: 13, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
-              if (checklist.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                HomiCard(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < checklist.length; i++)
-                        CheckboxListTile(
-                          value: _ticked.contains(i),
-                          onChanged: (v) => setState(() => v == true ? _ticked.add(i) : _ticked.remove(i)),
-                          title: Text(checklist[i], style: const TextStyle(color: HomiColors.text, fontSize: 14.5)),
-                          activeColor: HomiColors.primary,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                          dense: false,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
             ],
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: Column(
+          const SizedBox(height: 18),
+          Row(
             children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : () => _finish(ready: true),
-                icon: const Icon(Icons.check_circle_outline, size: 20),
-                label: const Text('Room is ready'),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Room ${room ?? ''}',
+                        style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -1.2, height: 1.05)),
+                    if (type != null) ...[
+                      const SizedBox(height: 4),
+                      Text(type, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 16, fontWeight: FontWeight.w500)),
+                    ],
+                    const SizedBox(height: 12),
+                    if (startedAt != null)
+                      Text('Started ${timeOf(startedAt)}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
+                    if (target != null)
+                      Text(over ? 'Over the $target min target' : 'Target $target min',
+                          style: TextStyle(
+                              color: over ? const Color(0xFFFFF1C2) : Colors.white,
+                              fontSize: 14,
+                              fontWeight: over ? FontWeight.w700 : FontWeight.w400)),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _reportProblem,
-                icon: const Icon(Icons.report_problem_outlined, size: 20, color: HomiColors.warn),
-                label: const Text('Report a problem'),
-                style: OutlinedButton.styleFrom(foregroundColor: HomiColors.warn, side: const BorderSide(color: HomiColors.warnLine)),
+              // The timer ring.
+              SizedBox.square(
+                dimension: 124,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox.expand(
+                      child: CircularProgressIndicator(
+                        value: target == null ? null : (over ? 1 : progress),
+                        strokeWidth: 9,
+                        strokeCap: StrokeCap.round,
+                        color: over ? const Color(0xFFFFF1C2) : Colors.white,
+                        backgroundColor: Colors.white.withValues(alpha: 0.18),
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${(secs ~/ 60).toString().padLeft(2, '0')}:${(secs % 60).toString().padLeft(2, '0')}',
+                          style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700, fontFeatures: tabular, letterSpacing: -0.5),
+                        ),
+                        Text('elapsed', style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (items > 0) ...[
+            const SizedBox(height: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: _ticked.length / items),
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, __) => LinearProgressIndicator(
+                  value: v,
+                  minHeight: 8,
+                  color: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: 0.18),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _checkRow(int i, String text) {
+    final on = _ticked.contains(i);
+    return Semantics(
+      checked: on,
+      label: text,
+      child: PressScale(
+        scale: 0.98,
+        onTap: () => setState(() => on ? _ticked.remove(i) : _ticked.add(i)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutBack,
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: on ? HomiColors.clean : Colors.white,
+                  border: Border.all(color: on ? HomiColors.clean : HomiColors.lineStrong, width: 2),
+                ),
+                child: AnimatedScale(
+                  scale: on ? 1 : 0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutBack,
+                  child: const Icon(Icons.check_rounded, color: Colors.white, size: 19),
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 200),
+                  style: TextStyle(
+                    fontFamily: 'Geist',
+                    color: on ? HomiColors.faint : HomiColors.ink,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    decoration: on ? TextDecoration.lineThrough : TextDecoration.none,
+                    decorationColor: HomiColors.faint,
+                  ),
+                  child: Text(text),
+                ),
               ),
             ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+/// The finish moment: the success burst over a frosted white screen.
+class _DoneOverlay extends StatelessWidget {
+  const _DoneOverlay({required this.room, required this.message});
+
+  final String room;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.94),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SuccessBurst(size: 150),
+              const SizedBox(height: 8),
+              EnterUp(
+                delay: const Duration(milliseconds: 350),
+                child: Column(
+                  children: [
+                    Text('Room $room is ready', style: const TextStyle(color: HomiColors.ink, fontSize: 24, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text(message, textAlign: TextAlign.center, style: const TextStyle(color: HomiColors.muted, fontSize: 15, height: 1.4)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

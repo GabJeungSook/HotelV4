@@ -26,6 +26,7 @@ class KioskApi {
     required String guestName,
     required String idempotencyKey,
     String? guestMobile,
+    int? discountId, // a needs-ID discount the guest ticked (senior citizen, PWD)
   }) {
     return _api.post('/api/kiosk/hold', token: _token, body: {
       'room_type_id': roomTypeId,
@@ -34,6 +35,7 @@ class KioskApi {
       'guest_name': guestName,
       'idempotency_key': idempotencyKey,
       if (guestMobile != null && guestMobile.isNotEmpty) 'guest_mobile': guestMobile,
+      if (discountId != null) 'discount_id': discountId,
     });
   }
 

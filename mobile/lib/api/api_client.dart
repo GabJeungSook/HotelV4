@@ -6,16 +6,25 @@ import '../config.dart';
 /// Mirrors the server's JSON error shape { message, code, ... } and the status
 /// map in DomainErrorResponse::json (422 refusal, 409 conflict, 401/403 auth).
 class ApiException implements Exception {
-  ApiException(this.message, {this.status, this.code, this.errors});
+  ApiException(this.message, {this.status, this.code, this.errors, this.details});
 
   final String message;
   final int? status;
   final String? code;
   final Map<String, dynamic>? errors;
 
+  /// The whole JSON body, for extra fields such as the room a conflict names.
+  final Map<String, dynamic>? details;
+
   bool get isUnauthorized => status == 401;
   bool get isForbidden => status == 403;
   bool get isConflict => status == 409;
+
+  /// The server could not be reached at all (no HTTP answer).
+  bool get isOffline => status == null;
+
+  /// The room or type was taken by someone else a moment ago (screen 53).
+  bool get isRoomTaken => code == 'room_taken';
 
   @override
   String toString() => message;
@@ -73,6 +82,7 @@ class ApiClient {
       status: status,
       code: body['code'] as String?,
       errors: body['errors'] as Map<String, dynamic>?,
+      details: body,
     );
   }
 }

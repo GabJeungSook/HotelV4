@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The Homi wordmark. Brand blue is used here only — it is the logo colour.
+/// The Homi logo: the blue "HOMI" wordmark with the house in the H
+/// (assets/brand/homi-logo.png, the owner's artwork, about 3.3 : 1). Light
+/// backgrounds only — never on blue or a photo (ASSETS §1.3). [size] is its
+/// height. If the image can't load, the wordmark is set in brand-blue text.
 class HomiLogo extends StatelessWidget {
   const HomiLogo({super.key, this.size = 30});
 
@@ -10,14 +13,24 @@ class HomiLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      'Homi',
-      style: TextStyle(
-        fontSize: size,
-        height: 1,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.5,
-        color: HomiColors.brand,
+    return Semantics(
+      label: 'Homi',
+      image: true,
+      child: Image.asset(
+        'assets/brand/homi-logo.png',
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) => Text(
+          'Homi',
+          style: TextStyle(
+            fontSize: size,
+            height: 1,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.5,
+            color: HomiColors.brand,
+          ),
+        ),
       ),
     );
   }

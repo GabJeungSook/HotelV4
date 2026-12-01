@@ -42,6 +42,14 @@ class HomiColors {
   static const violet50 = Color(0xFFF4F3FF);
   static const violetLine = Color(0xFFD9D6FE);
 
+  // Cleaning in progress (the native roomboy app): a warm orange that
+  // complements Homi blue. `clean` for fills and dots, `cleanInk` for text on
+  // white (4.5 : 1+), `clean50` for soft washes. Brighter than `warn`, which
+  // keeps meaning "waiting" / "problem".
+  static const clean = Color(0xFFF97316);
+  static const cleanInk = Color(0xFFC2410C);
+  static const clean50 = Color(0xFFFFF1E6);
+
   static const shadow = Color(0x0D101828); // 0 1px 2px rgba(16,24,40,.05)
 }
 
