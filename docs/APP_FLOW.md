@@ -262,7 +262,8 @@ Page routes are exactly those in the mockup routes table. A form on a page posts
 | `/reports/inventory` | 42 | `ReportController@inventory` | — | `date` | Same as `/reports` | Normal. |
 | `/reports/audit` | 43 | `ReportController@audit` | — | `date`, `type`, `user` | Same as `/reports` | Filters are in the query string. |
 | `/reservations` | 57 | `ReservationController@index` | `ReservationController@cancel`, `@refund` (both through sheet 14) | `tab` (today, upcoming, past), `date` | `supervisor`; `frontdesk` members; branch with `reservations_enabled` | Normal. |
-| `/reservations/create` | 58 | `ReservationController@create` | `ReservationController@store` | — | Same as `/reservations` | Back returns to the list; nothing is saved until Save. |
+| `/reservations/create` | 58 | `ReservationController@create` | `ReservationController@store` | `arrival_date`, `room_type_id`, `room_id` (prefill from the calendar) | Same as `/reservations` | Back returns to the list; nothing is saved until Save. |
+| `/reservations/calendar` | 57 (Calendar tab) | `ReservationController@calendar` | — | `month` (YYYY-MM) | Same as `/reservations` | A type on a day opens 58 filled in; the date opens that day on 57. |
 | `/admin/rooms` | 44 | `Admin\RoomController@index` | `@store`, `@update` (rooms, floors, room types, status Available ↔ Maintenance) | `tab` | `admin` of the branch; `owner` who opened it | Normal. |
 | `/admin/rates` | 45 | `Admin\RateController@index` | `@update` (rates, extension rates, discounts) | — | Same as `/admin/rooms` | Normal. |
 | `/admin/settings` | 46 | `Admin\SettingController@index` | `@update` | — | Same as `/admin/rooms` | Normal. |

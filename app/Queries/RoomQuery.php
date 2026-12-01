@@ -161,6 +161,136 @@ final class RoomQuery
         return $query->when($exceptStayId !== null, fn ($q) => $q->where('id', '!=', $exceptStayId))->count();
     }
 
+    /**
+     * What each room of a type is doing over [from, to) — the picture behind "free" on 58 and the
+     * calendar: the stay in it now (in house or a kiosk hold) until it frees the room, reserved
+     * stays of the room overlapping the window, and whether it is under maintenance. "Any room"
+     * reservations of the type overlapping the window come separately. The same rows and the same
+     * rules as reservableFor() and freeForType(), so a screen built on this never calls a room
+     * free that ReserveRoom would refuse.
+     *
+     * @return array{
+     *     rooms: list<array{id: int, number: string, floor: string, maintenance: bool, open_until: CarbonImmutable|null,
+     *         blocks: list<array{kind: string, from: CarbonImmutable, to: CarbonImmutable, guest: string, stay_id: int}>}>,
+     *     any: list<array{guest: string, from: CarbonImmutable, to: CarbonImmutable, stay_id: int}>
+     * }
+     */
+    public function schedule(int $branchId, int $roomTypeId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $rooms = Room::query()->withoutGlobalScopes()
+            ->with(['floor' => fn ($q) => $q->withoutGlobalScopes()])
+            ->where('branch_id', $branchId)
+            ->where('room_type_id', $roomTypeId)
+            ->where('is_active', true)
+            ->get()
+            ->sort(fn (Room $a, Room $b): int => strnatcasecmp($a->number, $b->number))
+            ->values();
+        $ids = $rooms->pluck('id');
+
+        $open = Stay::query()->withoutGlobalScopes()
+            ->whereIn('active_room_id', $ids)
+            ->get(['id', 'room_id', 'state', 'guest_name', 'checked_in_at', 'arrival_at', 'created_at', 'expected_checkout_at', 'hold_expires_at'])
+            ->keyBy('room_id');
+
+        $reservedQuery = Stay::query()->withoutGlobalScopes()->whereIn('room_id', $ids);
+        $this->reservedOverlap($reservedQuery, $from, $to);
+        $reserved = $reservedQuery->orderBy('arrival_at')->get(['id', 'room_id', 'guest_name', 'arrival_at', 'expected_checkout_at'])->groupBy('room_id');
+
+        $anyQuery = Stay::query()->withoutGlobalScopes()->where('branch_id', $branchId)->where('room_type_id', $roomTypeId)->whereNull('room_id');
+        $this->reservedOverlap($anyQuery, $from, $to);
+
+        return [
+            'rooms' => array_values($rooms->map(function (Room $room) use ($open, $reserved): array {
+                $blocks = [];
+                $stay = $open->get($room->id);
+                $openUntil = $stay === null ? null : $this->openStayEnd($stay);
+
+                if ($stay !== null && $openUntil !== null) {
+                    $blocks[] = [
+                        'kind' => $stay->state === StayState::Held ? 'held' : 'in_house',
+                        'from' => $stay->checked_in_at ?? $stay->arrival_at ?? $stay->created_at ?? $this->clock->now(),
+                        'to' => $openUntil,
+                        'guest' => (string) $stay->guest_name,
+                        'stay_id' => $stay->id,
+                    ];
+                }
+
+                foreach ($reserved->get($room->id, collect()) as $r) {
+                    $blocks[] = ['kind' => 'reserved', 'from' => $r->arrival_at, 'to' => $r->expected_checkout_at, 'guest' => (string) $r->guest_name, 'stay_id' => $r->id];
+                }
+
+                return [
+                    'id' => $room->id,
+                    'number' => $room->number,
+                    'floor' => (string) ($room->floor->label ?? ''),
+                    'maintenance' => $room->status === RoomStatus::Maintenance,
+                    'open_until' => $openUntil,
+                    'blocks' => $blocks,
+                ];
+            })->all()),
+            'any' => array_values($anyQuery->orderBy('arrival_at')->get(['id', 'guest_name', 'arrival_at', 'expected_checkout_at'])->map(fn (Stay $s): array => [
+                'guest' => (string) $s->guest_name, 'from' => $s->arrival_at, 'to' => $s->expected_checkout_at, 'stay_id' => $s->id,
+            ])->all()),
+        ];
+    }
+
+    /**
+     * Free rooms of each type for each [from, to) window — the month calendar's numbers, in one
+     * pass over the rooms, the stays in them and the reservations of the whole range, by the same
+     * rule as freeForType() minus anyReservedCount(): a room is free for a window when it is not
+     * under maintenance, its current stay has freed it by `from`, and no reservation of it
+     * overlaps; then each "any room" reservation of the type overlapping takes one more.
+     *
+     * @param  list<array{0: CarbonImmutable, 1: CarbonImmutable}>  $windows
+     * @return list<array<int, int>> per window: room type id → free rooms (never below zero)
+     */
+    public function freeByWindow(int $branchId, array $windows): array
+    {
+        if ($windows === []) {
+            return [];
+        }
+
+        $rooms = Room::query()->withoutGlobalScopes()
+            ->where('branch_id', $branchId)
+            ->where('is_active', true)
+            ->where('status', '!=', RoomStatus::Maintenance)
+            ->get(['id', 'room_type_id']);
+        $types = Room::query()->withoutGlobalScopes()->where('branch_id', $branchId)->where('is_active', true)->distinct()->pluck('room_type_id');
+
+        $openUntil = Stay::query()->withoutGlobalScopes()
+            ->whereIn('active_room_id', $rooms->pluck('id'))
+            ->get(['id', 'room_id', 'expected_checkout_at', 'hold_expires_at'])
+            ->mapWithKeys(fn (Stay $s): array => [(int) $s->room_id => $this->openStayEnd($s)]);
+
+        $start = min(array_map(static fn (array $w): int => $w[0]->getTimestamp(), $windows));
+        $end = max(array_map(static fn (array $w): int => $w[1]->getTimestamp(), $windows));
+        $reservedQuery = Stay::query()->withoutGlobalScopes()->where('branch_id', $branchId);
+        $this->reservedOverlap($reservedQuery, CarbonImmutable::createFromTimestamp($start), CarbonImmutable::createFromTimestamp($end));
+        $reserved = $reservedQuery->get(['id', 'room_id', 'room_type_id', 'arrival_at', 'expected_checkout_at']);
+
+        $out = [];
+        foreach ($windows as [$from, $to]) {
+            $overlapping = $reserved->filter(fn (Stay $s): bool => $s->arrival_at !== null && $s->expected_checkout_at !== null
+                && $s->arrival_at->lessThan($to) && $s->expected_checkout_at->greaterThan($from));
+            $reservedRooms = $overlapping->whereNotNull('room_id')->pluck('room_id')->map(fn ($id): int => (int) $id)->all();
+            $free = [];
+
+            foreach ($types as $typeId) {
+                $count = $rooms->where('room_type_id', $typeId)->filter(function (Room $room) use ($openUntil, $reservedRooms, $from): bool {
+                    $until = $openUntil->get($room->id);
+
+                    return ! in_array($room->id, $reservedRooms, true) && ($until === null || ! $until->greaterThan($from));
+                })->count();
+                $any = $overlapping->whereNull('room_id')->where('room_type_id', $typeId)->count();
+                $free[(int) $typeId] = max(0, $count - $any);
+            }
+
+            $out[] = $free;
+        }
+
+        return $out;
+    }
+
     /** Rooms of a type the branch has for sale at all (the "of 24" on 57). */
     public function countOfType(int $branchId, int $roomTypeId): int
     {

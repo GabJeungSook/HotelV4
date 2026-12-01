@@ -58,13 +58,29 @@ final class ReservationController extends Controller
         return $this->list($request, $stay);
     }
 
+    /** The month calendar of free rooms per type (57, Calendar tab); `?month=YYYY-MM`. */
+    public function calendar(Request $request): Response
+    {
+        Gate::authorize('create', Stay::class);
+
+        return Inertia::render('Reservations/Calendar', $this->screens->calendar($this->branch($request), $request->string('month')->toString() ?: null));
+    }
+
     public function create(Request $request): Response
     {
         Gate::authorize('create', Stay::class);
         $branch = $this->branch($request);
 
+        $date = $request->string('arrival_date')->toString();
+
         return Inertia::render('Reservations/Create', [
             ...$this->screens->create($branch),
+            // From the calendar or a free room: start with that day, type and room picked.
+            'prefill' => [
+                'arrival_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : null,
+                'room_type_id' => $request->filled('room_type_id') ? $request->integer('room_type_id') : null,
+                'room_id' => $request->filled('room_id') ? $request->integer('room_id') : null,
+            ],
             // The live check (partial reload of `quote` while the form is filled in).
             'quote' => fn (): ?array => $this->quote($request, $branch),
         ]);

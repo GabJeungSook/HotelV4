@@ -61,6 +61,7 @@ Route::middleware(['auth', 'pin.set', 'role:frontdesk,supervisor'])->group(funct
         Route::middleware('module:reservations_enabled')->group(function (): void {
             Route::get('/reservations', [ReservationController::class, 'index'])->name('reservations.index');
             Route::get('/reservations/create', [ReservationController::class, 'create'])->name('reservations.create');
+            Route::get('/reservations/calendar', [ReservationController::class, 'calendar'])->name('reservations.calendar');
             Route::post('/reservations', [ReservationController::class, 'store'])->name('reservations.store');
             Route::get('/reservations/{stay}', [ReservationController::class, 'show'])->whereNumber('stay')->name('reservations.show');
             Route::post('/reservations/{stay}/cancel', [ReservationController::class, 'cancel'])->whereNumber('stay')->name('reservations.cancel');

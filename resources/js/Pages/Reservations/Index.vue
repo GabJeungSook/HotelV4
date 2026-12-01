@@ -1,6 +1,6 @@
 <!-- Mockup 57 · detail sheet (APP_FLOW §8.2, pattern of 5) · 14 for cancel and no-show -->
 <script setup lang="ts">
-import { router, useForm } from '@inertiajs/vue3';
+import { router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import ApprovalPin from '@/Components/ApprovalPin.vue';
 import type { ConfirmReason } from '@/Components/ConfirmDialog.vue';
@@ -70,10 +70,30 @@ const tabs = computed(() => [
     { value: 'today', label: 'Today', n: props.counts.today },
     { value: 'upcoming', label: 'Upcoming', n: props.counts.upcoming },
     { value: 'past', label: 'Past', n: null },
+    { value: 'calendar', label: 'Calendar', n: null },
 ]);
 
+/** Opened from the calendar (`from=calendar&month=…`): a way back to that month, kept while days are browsed. */
+const page = usePage();
+const calendarMonth = computed(() => {
+    const params = new URLSearchParams(page.url.split('?')[1] ?? '');
+
+    return params.get('from') === 'calendar' ? (params.get('month') ?? '') : null;
+});
+
+function backToCalendar(): void {
+    router.get(route('reservations.calendar'), calendarMonth.value ? { month: calendarMonth.value } : {});
+}
+
 function go(tab: string, date: string | null = null): void {
-    router.get(route('reservations.index'), { tab, ...(date ? { date } : {}) }, { preserveScroll: true });
+    if (tab === 'calendar') {
+        backToCalendar();
+
+        return;
+    }
+
+    const from = calendarMonth.value !== null ? { from: 'calendar', month: calendarMonth.value } : {};
+    router.get(route('reservations.index'), { tab, ...(date ? { date } : {}), ...from }, { preserveScroll: true });
 }
 
 function pickDay(value: string): void {
@@ -177,6 +197,17 @@ function approve(payload: { approver_id: number; pin: string }): void {
 
 <template>
     <FrontDeskLayout current="reservations" title="Reservations">
+        <UButton
+            v-if="calendarMonth !== null"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-solar-alt-arrow-left-linear"
+            label="Back to calendar"
+            class="-ms-2 mb-2"
+            data-test="back-to-calendar"
+            @click="backToCalendar"
+        />
         <PageHeader>
             <UButton icon="i-solar-add-square-linear" label="New reservation" @click="router.visit(route('reservations.create'))" />
         </PageHeader>

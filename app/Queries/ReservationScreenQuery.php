@@ -217,6 +217,127 @@ final class ReservationScreenQuery
             'deposit' => $quote->depositAmount->centavos(),
             'total' => $quote->totalToCollect()->centavos(),
             'checkout_at' => $until->toIso8601String(),
+            ...$this->roomsFor($branch, $type, $arrivalAt, $until),
+        ];
+    }
+
+    /**
+     * The rooms of the type for the stay [arrival, until): free or busy with the reason, and each
+     * room's bookings over the stay plus 12 hours either side, for the schedule strip on 58. Free
+     * here is reservableFor() exactly (same rows, same rule), so the page never offers a room the
+     * save would refuse. "Any room" reservations overlapping the stay are listed too: each takes
+     * one free room of the type.
+     *
+     * @return array{rooms: list<array<string, mixed>>, any: list<array<string, mixed>>, window: list<string>, stay: list<string>}
+     */
+    private function roomsFor(Branch $branch, RoomType $type, CarbonImmutable $arrival, CarbonImmutable $until): array
+    {
+        $windowFrom = $arrival->subHours(12);
+        $windowTo = $until->addHours(12);
+        $schedule = $this->rooms->schedule($branch->id, $type->id, $windowFrom, $windowTo);
+        $when = fn (CarbonImmutable $t): string => $this->clock->toLocal($t)->format('D j, g:i A');
+        $iso = static fn (CarbonImmutable $t): string => $t->toIso8601String();
+
+        $rooms = [];
+        foreach ($schedule['rooms'] as $room) {
+            $conflict = null;
+
+            if ($room['maintenance']) {
+                $conflict = 'Under maintenance';
+            } elseif ($room['open_until'] !== null && $room['open_until']->greaterThan($arrival)) {
+                $open = $room['blocks'][0];
+                $conflict = ($open['kind'] === 'held' ? 'Kiosk hold' : 'In house').' · '.$open['guest'].' until '.$when($room['open_until']);
+            } else {
+                foreach ($room['blocks'] as $b) {
+                    if ($b['kind'] === 'reserved' && $b['from']->lessThan($until) && $b['to']->greaterThan($arrival)) {
+                        $conflict = 'Reserved · '.$b['guest'].' · '.$when($b['from']).' – '.$when($b['to']);
+                        break;
+                    }
+                }
+            }
+
+            $rooms[] = [
+                'id' => $room['id'],
+                'number' => $room['number'],
+                'floor' => $room['floor'],
+                'free' => $conflict === null,
+                'conflict' => $conflict,
+                'maintenance' => $room['maintenance'],
+                'blocks' => array_map(static fn (array $b): array => ['kind' => $b['kind'], 'from' => $iso($b['from']), 'to' => $iso($b['to']), 'guest' => $b['guest']], $room['blocks']),
+            ];
+        }
+
+        $any = array_values(array_filter($schedule['any'], static fn (array $a): bool => $a['from']->lessThan($until) && $a['to']->greaterThan($arrival)));
+
+        return [
+            'rooms' => $rooms,
+            'any' => array_map(fn (array $a): array => ['guest' => $a['guest'], 'from' => $iso($a['from']), 'to' => $iso($a['to']), 'label' => $when($a['from']).' – '.$when($a['to'])], $any),
+            'window' => [$iso($windowFrom), $iso($windowTo)],
+            'stay' => [$iso($arrival), $iso($until)],
+        ];
+    }
+
+    /**
+     * The month calendar of free rooms (57, Calendar): every day of the month's weeks, Monday
+     * first, with the rooms of each type free for that day — the same window as the counts on 57
+     * (from the start of the day, or now, to the next day) and the same rule as the save check.
+     * Past days carry no number.
+     *
+     * @return array<string, mixed>
+     */
+    public function calendar(Branch $branch, ?string $month): array
+    {
+        $tz = Clock::displayTimezone();
+        $today = $this->clock->local()->startOfDay();
+        $parsed = preg_match('/^\d{4}-\d{2}$/', (string) $month) === 1 ? CarbonImmutable::createFromFormat('Y-m-d', "{$month}-01", $tz) : false;
+        $first = $parsed instanceof CarbonImmutable ? $parsed->startOfDay() : $today->startOfMonth();
+        $gridStart = $first->startOfWeek(CarbonImmutable::MONDAY);
+        $gridEnd = $first->endOfMonth()->endOfWeek(CarbonImmutable::SUNDAY)->startOfDay();
+        $now = $this->clock->now();
+
+        $types = RoomType::query()->withoutGlobalScopes()->where('branch_id', $branch->id)->where('is_active', true)->orderBy('id')->get();
+
+        $dates = [];
+        $windows = [];
+        for ($d = $gridStart; $d->lessThanOrEqualTo($gridEnd); $d = $d->addDay()) {
+            $from = $d->utc();
+            $to = $d->addDay()->utc();
+            $dates[] = [$d, $to->lessThanOrEqualTo($now)];
+
+            if ($to->greaterThan($now)) {
+                $windows[] = [$from->lessThan($now) ? $now : $from, $to];
+            }
+        }
+
+        $free = $this->rooms->freeByWindow($branch->id, $windows);
+        $i = 0;
+        $days = [];
+        foreach ($dates as [$d, $past]) {
+            $counts = $past ? null : ($free[$i++] ?? []);
+            $days[] = [
+                'date' => $d->toDateString(),
+                'day' => (int) $d->format('j'),
+                'in_month' => $d->month === $first->month,
+                'today' => $d->isSameDay($today),
+                'past' => $past,
+                'free' => $counts === null ? null : array_combine(
+                    $types->pluck('id')->map(fn ($id): int => (int) $id)->all(),
+                    $types->map(fn (RoomType $t): int => $counts[$t->id] ?? 0)->all(),
+                ),
+            ];
+        }
+
+        return [
+            'month' => $first->format('Y-m'),
+            'label' => $first->format('F Y'),
+            'prev' => $first->subMonth()->format('Y-m'),
+            'next' => $first->addMonth()->format('Y-m'),
+            'can_go_back' => $first->greaterThan($today->startOfMonth()),
+            'types' => array_values($types->map(fn (RoomType $t): array => [
+                'id' => $t->id, 'name' => $t->name, 'of' => $this->rooms->countOfType($branch->id, $t->id),
+            ])->all()),
+            'days' => $days,
+            'today' => $today->toDateString(),
         ];
     }
 
