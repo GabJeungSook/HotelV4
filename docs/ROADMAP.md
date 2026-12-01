@@ -249,6 +249,5 @@ The owner approved mockup v6 on 16 Nov 2026 (DESIGN_SYSTEM §0). No business rul
 - Online booking and a payment gateway
 - Supervisor approving from their own phone
 - Working offline
-- Peso penalty for late cleaning
 - Several unrelated hotel owners on one server
 - Automatic overtime charge (decided against for now; see PRD §12)

@@ -340,3 +340,28 @@ it('prices an overnight transfer for every night', function (): void {
 it('throws RateNotFound when the new type has no rate for the stay option', function (): void {
     $this->pricing->quoteTransfer(card(), SUITE, StayKind::Hourly, 18, Money::ofCentavos(85000));
 })->throws(RateNotFound::class);
+
+/*
+| Late-clean penalty (OD3, decided 2026-12-01): one penalty per late clean, the room type's own
+| 6-hour rate; a type with no 6-hour rate uses its shortest hourly rate; none when the type has
+| no hourly rate at all. Room and floor overrides are not used — it is the type's rate.
+*/
+
+it('prices a late clean at the room type 6-hour rate', function (): void {
+    expect($this->pricing->latePenalty(card(), DELUXE)?->centavos())->toBe(45000)
+        ->and($this->pricing->latePenalty(card(), STANDARD)?->centavos())->toBe(35000);
+});
+
+it('uses the shortest hourly rate when the type has no 6-hour rate', function (): void {
+    $hourly = card()->hourly;
+    unset($hourly[SUITE][6]);
+
+    expect($this->pricing->latePenalty(card(['hourly' => $hourly]), SUITE)?->centavos())->toBe(90000);
+});
+
+it('has no late penalty for a type with no hourly rate', function (): void {
+    $hourly = card()->hourly;
+    unset($hourly[SUITE]);
+
+    expect($this->pricing->latePenalty(card(['hourly' => $hourly]), SUITE))->toBeNull();
+});

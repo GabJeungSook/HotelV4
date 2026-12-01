@@ -11,10 +11,13 @@ use App\Enums\CleaningTrigger;
 use App\Enums\RoomStatus;
 use App\Exceptions\ActionRefused;
 use App\Models\CleaningTask;
+use App\Models\Rate;
 use App\Models\RoomStatusLog;
 use App\Models\Stay;
 use App\Models\User;
 use App\Queries\CleaningQuery;
+use App\Queries\ReportScreenQuery;
+use App\Services\ReportService;
 use App\Support\Clock;
 use Database\Seeders\DatabaseSeeder;
 use Tests\Support\Hotel;
@@ -115,6 +118,7 @@ it('finish sets room available', function (): void {
 
     $task->refresh();
     expect([$task->status, $task->result, $task->is_late, $task->finished_at?->toDateTimeString()])->toBe([CleaningStatus::Done, CleaningResult::Ready, false, '2026-11-12 01:15:00'])
+        ->and($task->penalty_amount)->toBeNull() // on time: no penalty
         ->and(Hotel::room('205')->status)->toBe(RoomStatus::Available);
 });
 
@@ -143,11 +147,35 @@ it('late flag', function (): void {
 
     ($this->finish)($this->dodong, $task);
 
-    expect($task->fresh()->is_late)->toBeTrue();
+    expect($task->fresh()->is_late)->toBeTrue()
+        ->and($task->fresh()->penalty_amount?->centavos())->toBe(45000); // Deluxe 6-hour rate, fixed at finish
 
     $history = app(CleaningQuery::class)->history($this->dodong);
     expect([$history['count'], $history['late'], $history['average_minutes']])->toBe([1, 1, 5])
-        ->and($history['late_note'])->toBe('Room 205 was finished 4 minutes after its 4-hour deadline.');
+        ->and($history['late_note'])->toBe('Room 205 was finished 4 minutes after its 4-hour deadline.')
+        ->and($history['penalty'])->toBe(45000)
+        ->and($history['cleans'][0]['penalty'])->toBe(45000);
+});
+
+it('keeps the penalty fixed when the rate changes later', function (): void {
+    $task = ($this->leave)('205');
+    $this->travelClock(241);
+    ($this->start)($this->dodong, $task);
+    ($this->finish)($this->dodong, $task);
+
+    Rate::query()->where('room_type_id', Hotel::room('205')->room_type_id)->where('hours', 6)->update(['amount' => 99900]);
+
+    expect($task->fresh()->penalty_amount?->centavos())->toBe(45000)
+        ->and(app(CleaningQuery::class)->history($this->dodong)['penalty'])->toBe(45000);
+});
+
+it('penalises a late problem report like any late clean', function (): void {
+    $task = ($this->leave)('105');
+    $this->travelClock(250);
+    ($this->start)($this->dodong, $task);
+    ($this->finish)($this->dodong, $task, CleaningResult::Problem, 'Aircon leaking');
+
+    expect([$task->fresh()->is_late, $task->fresh()->penalty_amount?->centavos()])->toBe([true, 35000]); // Standard 6-hour rate
 });
 
 it('problem → maintenance', function (): void {
@@ -244,4 +272,25 @@ it('keeps a room off the queue of a roomboy not assigned to its floor', function
     expect(collect(app(CleaningQuery::class)->queue($this->joy)['tasks'])->pluck('room'))->toContain('301');
     ($this->start)($this->joy, $suite);
     expect($suite->fresh()->cleaned_by)->toBe($this->joy->id);
+});
+
+it('shows the penalty per housekeeper, per late room and in total on the housekeeping report', function (): void {
+    $late = ($this->leave)('205');
+    $onTime = ($this->leave)('206');
+    $this->travelClock(242);
+    ($this->start)($this->dodong, $late);
+    ($this->finish)($this->dodong, $late); // late: Deluxe ₱450
+    ($this->start)($this->dodong, $onTime);
+    ($this->finish)($this->dodong, $onTime); // 241 min after its own check-out: late too
+    $report = app(ReportService::class)->housekeeping(Hotel::branch()->id, '2026-11-12');
+
+    expect($report['people'][0]['penalty'])->toBe(90000)
+        ->and($report['total']['penalty'])->toBe(90000)
+        ->and(array_column($report['late'], 'penalty'))->toBe([45000, 45000])
+        ->and($report['people'][0]['rooms'][0]['penalty'])->toBe(45000);
+
+    $tables = app(ReportScreenQuery::class)->housekeepingTables($report);
+    expect($tables[0]['columns'])->toContain('Penalty')
+        ->and($tables[0]['rows'][0])->toContain('900.00')
+        ->and($tables[1]['columns'])->toContain('Penalty');
 });

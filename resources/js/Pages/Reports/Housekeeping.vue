@@ -7,13 +7,15 @@ import ExportMenu from '@/Components/ExportMenu.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import PersonPill from '@/Components/PersonPill.vue';
 import { formatDateTime, formatDuration } from '@/Composables/useDateTime';
+import { formatMoney } from '@/Composables/useMoney';
 import { useReport } from '@/Composables/useReport';
 import BackOfficeLayout from '@/Layouts/BackOfficeLayout.vue';
 
 /**
- * Housekeeping report (41): cleans, average time and late rooms per housekeeper, for a business
- * day or one of its shifts, from cleaning_tasks. A room is late when it was ready after its
- * deadline. The report counts late rooms only (a peso penalty is on the Later list).
+ * Housekeeping report (41): cleans, average time, late rooms and penalties per housekeeper, for a
+ * business day or one of its shifts, from cleaning_tasks. A room is late when it was ready after
+ * its deadline; each late clean carries one penalty, the room type's 6-hour rate fixed when it was
+ * finished (OD3). A report figure only: nothing is charged through it.
  */
 const props = defineProps<{
     report: {
@@ -26,10 +28,11 @@ const props = defineProps<{
             cleans: number;
             average_minutes: number;
             late: number;
-            rooms: { room: string; ready: string | null; minutes: number; late: boolean }[];
+            penalty: number;
+            rooms: { room: string; ready: string | null; minutes: number; late: boolean; penalty: number | null }[];
         }[];
-        total: { cleans: number; late: number };
-        late: { id: number; room: string; guest_left: string; deadline: string; ready: string; late_minutes: number; by: string }[];
+        total: { cleans: number; late: number; penalty: number };
+        late: { id: number; room: string; guest_left: string; deadline: string; ready: string; late_minutes: number; by: string; penalty: number | null }[];
     };
     shifts: { id: number; label: string }[];
 }>();
@@ -75,6 +78,7 @@ const exportUrl = computed(() => route('reports.housekeeping', { ...(props.repor
                             <th class="text-right">Cleans</th>
                             <th class="text-right">Average</th>
                             <th class="text-right">Late</th>
+                            <th class="text-right">Penalty</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -90,9 +94,10 @@ const exportUrl = computed(() => route('reports.housekeeping', { ...(props.repor
                                 <td class="r">{{ p.cleans }}</td>
                                 <td class="r">{{ p.average_minutes }} min</td>
                                 <td class="r" :class="p.late ? '!text-bad' : ''">{{ p.late }}</td>
+                                <td class="r num" :class="p.penalty ? '!text-bad font-semibold' : 'text-muted'">{{ p.penalty ? formatMoney(p.penalty) : '—' }}</td>
                             </tr>
                             <tr v-if="expanded.has(p.user_id)">
-                                <td colspan="5" class="!py-0">
+                                <td colspan="6" class="!py-0">
                                     <div class="flex flex-wrap gap-x-5 gap-y-1.5 rounded-lg bg-muted px-4 py-2.5 ps-7 text-[12.5px]">
                                         <span v-for="(room, i) in p.rooms" :key="i" class="inline-flex items-baseline gap-1.5">
                                             <span class="num font-medium" :class="room.late ? 'text-bad' : 'text-highlighted'">{{ room.room }}</span>
@@ -110,6 +115,7 @@ const exportUrl = computed(() => route('reports.housekeeping', { ...(props.repor
                             <td class="r">{{ report.total.cleans }}</td>
                             <td></td>
                             <td class="r">{{ report.total.late }}</td>
+                            <td class="r num" :class="report.total.penalty ? '!text-bad' : ''">{{ report.total.penalty ? formatMoney(report.total.penalty) : '—' }}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -127,6 +133,7 @@ const exportUrl = computed(() => route('reports.housekeeping', { ...(props.repor
                             <th>Ready</th>
                             <th class="text-right">Late by</th>
                             <th>Housekeeper</th>
+                            <th class="text-right">Penalty</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -137,9 +144,11 @@ const exportUrl = computed(() => route('reports.housekeeping', { ...(props.repor
                             <td>{{ formatDateTime(l.ready, 'time') }}</td>
                             <td class="r">{{ l.late_minutes < 60 ? `${l.late_minutes} m` : formatDuration(l.late_minutes) }}</td>
                             <td><PersonPill v-if="l.by" :name="l.by" /><span v-else class="text-muted">—</span></td>
+                            <td class="r num" :class="l.penalty ? '!text-bad' : 'text-muted'">{{ l.penalty ? formatMoney(l.penalty) : '—' }}</td>
                         </tr>
                     </tbody>
                 </table>
+                <p v-if="report.late.length" class="mt-2 px-1 text-[12px] text-muted">Each late room is a penalty of its room type's 6-hour rate, charged to the housekeeper who finished it.</p>
             </div>
         </div>
     </BackOfficeLayout>

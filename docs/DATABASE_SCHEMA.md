@@ -897,6 +897,7 @@ CREATE TABLE cleaning_tasks (
   finished_at TIMESTAMP NULL,
   cleaned_by BIGINT UNSIGNED NULL,
   is_late TINYINT(1) NOT NULL DEFAULT 0,      -- finished_at > due_at
+  penalty_amount INT UNSIGNED NULL,           -- centavos; set at finish when late (OD3)
   result ENUM('ready','problem') NULL,
   problem_note VARCHAR(255) NULL,
   open_room_id BIGINT UNSIGNED GENERATED ALWAYS AS (IF(status IN ('queued','in_progress'), room_id, NULL)) STORED,
@@ -915,6 +916,7 @@ CREATE TABLE cleaning_tasks (
 
 - One row per clean, tied to the stay that left. This is what stops the duplicate penalty rows of the April 2026 incident: a clean can never be attributed to an older stay.
 - `cleaning_tasks_one_per_cleaner` enforces "finish what you started".
+- `penalty_amount` (OD3): set by FinishCleaning when the clean is late — the room type's 6-hour rate from `PricingService::latePenalty()`, else its shortest hourly rate; null when on time or when the type has no hourly rate. Fixed at finish so a later rate change never alters an old report. A report figure for the housekeeper, not a ledger row.
 
 ### 4.15 approvals, audit_logs
 

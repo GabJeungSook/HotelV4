@@ -219,6 +219,7 @@ final class CleaningQuery
                 'took_minutes' => $minutes,
                 'late' => $task->is_late,
                 'problem' => $task->result?->value === 'problem',
+                'penalty' => $task->penalty_amount?->centavos(),
             ];
         }
 
@@ -227,6 +228,7 @@ final class CleaningQuery
             'cleans' => $rows,
             'count' => count($rows),
             'late' => count(array_filter($rows, static fn (array $r): bool => $r['late'])),
+            'penalty' => array_sum(array_map(static fn (array $r): int => (int) $r['penalty'], $rows)),
             'average_minutes' => $took === [] ? null : (int) round(array_sum($took) / count($took)),
             'late_note' => $lateNote,
         ];

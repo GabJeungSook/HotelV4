@@ -57,7 +57,7 @@ const props = defineProps<{
     shift: { id: number; period_name: string; business_date: string; status: string };
     rooms: RoomsTab | null;
     cleaning: { id: number; room: string; status: string; queued_at: string; due_at: string; started_at: string | null; finished_at: string | null; by: string | null; is_late: boolean; result: string | null }[] | null;
-    housekeeping: { people: { user_id: number; name: string; floors: string; cleans: number; average_minutes: number; late: number }[]; late: { id: number; room: string; guest_left: string; deadline: string; ready: string; late_minutes: number; by: string }[] } | null;
+    housekeeping: { people: { user_id: number; name: string; floors: string; cleans: number; average_minutes: number; late: number; penalty: number }[]; total: { penalty: number }; late: { id: number; room: string; guest_left: string; deadline: string; ready: string; late_minutes: number; by: string }[] } | null;
     stocks: { product_id: number; name: string; opening: number; in: number; sold: number; wastage: number; closing: number }[] | null;
     expenses: { id: number; occurred_at: string; kind: string; category: string | null; note: string | null; by: string; amount: number; voided: boolean; void_reason: string | null }[] | null;
     ledger?: Ledger | null;
@@ -249,6 +249,7 @@ function print(): void {
                                 <th class="text-right">Cleans</th>
                                 <th class="text-right">Average</th>
                                 <th class="text-right">Late</th>
+                                <th class="text-right">Penalty</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -258,8 +259,15 @@ function print(): void {
                                 <td class="r">{{ p.cleans }}</td>
                                 <td class="r">{{ p.average_minutes }} min</td>
                                 <td class="r" :class="p.late ? '!text-bad' : ''">{{ p.late }}</td>
+                                <td class="r num" :class="p.penalty ? '!text-bad font-semibold' : 'text-muted'">{{ p.penalty ? formatMoney(p.penalty) : '—' }}</td>
                             </tr>
                         </tbody>
+                        <tfoot v-if="housekeeping.people.length > 1 && housekeeping.total.penalty">
+                            <tr>
+                                <td colspan="5">Penalties this shift</td>
+                                <td class="r num !text-bad">{{ formatMoney(housekeeping.total.penalty) }}</td>
+                            </tr>
+                        </tfoot>
                     </table>
                 </div>
             </template>

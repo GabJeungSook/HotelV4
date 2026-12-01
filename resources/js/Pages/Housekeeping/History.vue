@@ -6,6 +6,7 @@ import EmptyState from '@/Components/EmptyState.vue';
 import StatCard from '@/Components/StatCard.vue';
 import StatusLabel from '@/Components/StatusLabel.vue';
 import { formatDateTime } from '@/Composables/useDateTime';
+import { formatMoney } from '@/Composables/useMoney';
 import PhoneLayout from '@/Layouts/PhoneLayout.vue';
 
 /**
@@ -14,9 +15,11 @@ import PhoneLayout from '@/Layouts/PhoneLayout.vue';
  */
 const props = defineProps<{
     date: string;
-    cleans: { id: number; room: string; finished_at: string; took_minutes: number | null; late: boolean; problem: boolean }[];
+    cleans: { id: number; room: string; finished_at: string; took_minutes: number | null; late: boolean; problem: boolean; penalty: number | null }[];
     count: number;
     late: number;
+    /** Today's penalties in centavos: one per late clean, the room type's 6-hour rate (OD3). */
+    penalty: number;
     average_minutes: number | null;
     late_note: string | null;
 }>();
@@ -30,10 +33,11 @@ const subtitle = computed(() => {
 
 <template>
     <PhoneLayout title="My cleans today" :subtitle="subtitle" current="history">
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-2 gap-3">
             <StatCard label="Rooms done" :value="String(count)" tone="primary" />
             <StatCard label="Average" :value="average_minutes === null ? '—' : String(average_minutes)" :sub="average_minutes === null ? undefined : 'minutes'" />
             <StatCard label="Late" :value="String(late)" :tone="late > 0 ? 'bad' : 'default'" />
+            <StatCard label="Penalty" :value="penalty > 0 ? formatMoney(penalty) : '₱0'" :tone="penalty > 0 ? 'bad' : 'default'" sub="6-hour rate per late room" />
         </div>
 
         <section class="overflow-x-auto rounded-[10px] border border-default bg-default p-4">
@@ -52,7 +56,7 @@ const subtitle = computed(() => {
                         <td class="tabular">{{ formatDateTime(c.finished_at, 'time') }}</td>
                         <td class="num text-right">{{ c.took_minutes === null ? '—' : `${c.took_minutes} m` }}</td>
                         <td class="text-right">
-                            <StatusLabel v-if="c.late" tone="bad" label="Late" />
+                            <StatusLabel v-if="c.late" tone="bad" :label="c.penalty ? `Late · ${formatMoney(c.penalty)}` : 'Late'" />
                             <StatusLabel v-else-if="c.problem" tone="warn" label="Problem" />
                         </td>
                     </tr>

@@ -28,6 +28,9 @@ final class PricingService
     /** Hours a single hourly stay or extension can be (rates_hours_chk, extension_rates_chk). */
     private const MAX_HOURS = 24;
 
+    /** A late clean is charged at this many hours of the room type's rate (OD3). */
+    private const PENALTY_HOURS = 6;
+
     /**
      * @param  int  $quantity  hours (hourly), nights (overnight) or days (long stay)
      * @param  int|null  $roomId  the concrete room, when known, so a room/floor override wins over the type rate
@@ -56,6 +59,28 @@ final class PricingService
         $deposit = $card->depositEnabled ? ($card->depositAmount ?? Money::zero()) : Money::zero();
 
         return new StayQuote($kind, $quantity, $rate, $description, $roomAmount, $discountAmount, $deposit, $checkout, $cycle);
+    }
+
+    /**
+     * The penalty for one late clean (OD3, decided 2026-12-01): the room type's own 6-hour rate,
+     * else its shortest hourly rate; null when the type has no hourly rate. The type's rate, never
+     * a room or floor override — the same amount for every room of a type.
+     */
+    public function latePenalty(RateCard $card, int $roomTypeId): ?Money
+    {
+        $rates = $card->hourly[$roomTypeId] ?? [];
+
+        if ($rates === []) {
+            return null;
+        }
+
+        if (isset($rates[self::PENALTY_HOURS])) {
+            return $rates[self::PENALTY_HOURS]['amount'];
+        }
+
+        ksort($rates);
+
+        return reset($rates)['amount'];
     }
 
     /** A discount on the room amount only: never on the deposit, never below zero (TRD §4.2). */

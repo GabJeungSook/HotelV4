@@ -130,7 +130,6 @@ F10 and F11 are "Should" because they are optional modules switched on per branc
 | Item | What already exists for it |
 |---|---|
 | Several unrelated hotel owners on one server | Version 1 is one hotel company with many branches per installation. |
-| Peso penalty for late cleaning | The housekeeping report (41) already lists late rooms; a penalty column is added once the rule is known (OD3). |
 | Kitchen and pub screens | `products.outlet` already holds `frontdesk`, `kitchen`, `pub`; version 1 uses `frontdesk` only. |
 | Online booking and a payment gateway | Reservations and payment methods are designed so these can be added. |
 | Supervisor approving from their own phone | Version 1 uses the PIN on the spot (14). |
@@ -342,7 +341,7 @@ Each requirement is testable and cites its screen. Formulas are in [TRD](TRD.md)
 | FR12.9 | Daily sales shows a business day as its shifts side by side with their sum, for a day, week or month. A day is all shifts with that business date; a month is the sum of its days. Key deposits are not sales. | 38 |
 | FR12.10 | A nightly job at 09:00 recomputes the previous business day from the ledger and compares it with the closed shifts. A match shows a green line; a mismatch shows a red line listing the rows that differ. | 36, 38 |
 | FR12.11 | Occupancy and guests: in house at start + checked in − checked out = in house at end, counted from actual check-in and check-out times, with check-ins, extensions, transfers and overstays per room type. Each number opens the stays behind it. | 40 |
-| FR12.12 | Housekeeping report: cleans, average time and late count per housekeeper for a day or a shift, and a list of late rooms. It counts late rooms only; no peso penalty. | 41 |
+| FR12.12 | Housekeeping report: cleans, average time, late count and penalty per housekeeper for a day or a shift, and a list of late rooms with each one's penalty. A late clean carries one penalty: the room type's 6-hour rate (else its shortest hourly rate), fixed when the clean is finished. It is a report figure only, never a ledger row. The housekeeper sees their own late rooms and penalty total in My cleans (34). | 41, 34 |
 | FR12.13 | Inventory report: opening, in, sold, wastage, closing and sales value per product per day. Closing = opening + in − sold − wastage, and one day's closing is the next day's opening. | 42 |
 | FR12.14 | Reports can be printed on A4. Every print and every export of a slip or report is logged with who, when and in what format; a second print of the same document is marked as a reprint. | 8, 18, 26, 37–43 |
 | FR12.15 | `backoffice`, `supervisor` and `admin` see reports for their own branch. The owner sees every report with a branch picker. | 36, 39 |
@@ -649,7 +648,7 @@ These four rows were added to the mockup Decisions table the same day, after the
 |---|---|---|---|
 | OD1 | Hosting provider and domain | Gab | Development and staging run locally; any host meeting [TRD](TRD.md) §1 works. |
 | OD2 | Real branch names, room lists and rates for the first customer | First customer | Entered through screens 55, 56, 44 and 45 when known; the seeded sample branch is used for development. |
-| OD3 | Peso penalty rule for late cleaning | Gab | On the Later list. The report (41) counts late rooms only. |
+| OD3 | Peso penalty rule for late cleaning | Gab | **Decided 2026-12-01**, as in HotelV2: one penalty per late clean (finished after its deadline), the room type's 6-hour rate, else its shortest hourly rate; charged to whoever finished the clean, fixed at finish in `cleaning_tasks.penalty_amount`. Shown on report 41, the Z-report housekeeping tab and the housekeeper's own My cleans. Not deducted anywhere. |
 | OD4 | Whether the first customer is VAT-registered | First customer | Decides only whether the VAT block is switched on for that branch (46). It is off by default and blocks nothing; the block is built and tested either way. |
 
 Nothing in phases 0–10 is blocked by OD1–OD4. OD1, OD2 and OD4 are needed only for the production go-live at the end of phase 10; OD3 is after version 1.0.

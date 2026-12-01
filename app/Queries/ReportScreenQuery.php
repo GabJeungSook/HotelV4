@@ -246,12 +246,12 @@ final class ReportScreenQuery
         $local = fn (?string $iso): string => $iso === null ? '' : CarbonImmutable::parse($iso)->setTimezone(Clock::displayTimezone())->format('Y-m-d H:i');
 
         return [
-            ['title' => "Housekeeping {$r['date']}", 'columns' => ['Housekeeper', 'Floors', 'Cleans', 'Average minutes', 'Late'], 'rows' => array_map(
-                fn (array $p): array => [(string) $p['name'], (string) $p['floors'], (int) $p['cleans'], (int) $p['average_minutes'], (int) $p['late']],
+            ['title' => "Housekeeping {$r['date']}", 'columns' => ['Housekeeper', 'Floors', 'Cleans', 'Average minutes', 'Late', 'Penalty'], 'rows' => array_map(
+                fn (array $p): array => [(string) $p['name'], (string) $p['floors'], (int) $p['cleans'], (int) $p['average_minutes'], (int) $p['late'], ZPaper::csvAmount((int) $p['penalty'])],
                 $r['people'],
             )],
-            ['title' => 'Late rooms', 'columns' => ['Room', 'Guest left', 'Deadline', 'Ready', 'Late by (minutes)', 'Housekeeper'], 'rows' => array_map(
-                fn (array $l): array => [(string) $l['room'], $local($l['guest_left']), $local($l['deadline']), $local($l['ready']), (int) $l['late_minutes'], (string) $l['by']],
+            ['title' => 'Late rooms', 'columns' => ['Room', 'Guest left', 'Deadline', 'Ready', 'Late by (minutes)', 'Housekeeper', 'Penalty'], 'rows' => array_map(
+                fn (array $l): array => [(string) $l['room'], $local($l['guest_left']), $local($l['deadline']), $local($l['ready']), (int) $l['late_minutes'], (string) $l['by'], $l['penalty'] === null ? '' : ZPaper::csvAmount((int) $l['penalty'])],
                 $r['late'],
             )],
         ];

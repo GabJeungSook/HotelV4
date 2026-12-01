@@ -8,6 +8,7 @@ use App\Enums\CleaningResult;
 use App\Enums\CleaningStatus;
 use App\Enums\CleaningTrigger;
 use App\Models\Concerns\BelongsToBranch;
+use App\Support\Money;
 use Database\Factories\CleaningTaskFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -26,7 +27,7 @@ class CleaningTask extends Model
 
     protected $fillable = [
         'branch_id', 'room_id', 'stay_id', 'trigger_kind', 'status', 'queued_at', 'due_at',
-        'started_at', 'finished_at', 'cleaned_by', 'is_late', 'result', 'problem_note',
+        'started_at', 'finished_at', 'cleaned_by', 'is_late', 'penalty_amount', 'result', 'problem_note',
     ];
 
     protected function casts(): array
@@ -36,6 +37,7 @@ class CleaningTask extends Model
             'status' => CleaningStatus::class,
             'result' => CleaningResult::class,
             'is_late' => 'boolean',
+            'penalty_amount' => Money::class,
             'queued_at' => 'immutable_datetime',
             'due_at' => 'immutable_datetime',
             'started_at' => 'immutable_datetime',

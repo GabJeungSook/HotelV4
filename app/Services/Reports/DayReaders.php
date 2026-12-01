@@ -668,11 +668,13 @@ trait DayReaders
                 'cleans' => $done->count(),
                 'average_minutes' => $done->isEmpty() ? 0 : intdiv((int) $minutes->sum() + intdiv($done->count(), 2), $done->count()),
                 'late' => $done->where('is_late', true)->count(),
+                'penalty' => (int) $done->sum(fn (CleaningTask $t): int => $t->penalty_amount?->centavos() ?? 0),
                 'rooms' => $done->map(fn (CleaningTask $t): array => [
                     'room' => $t->room->number ?? '',
                     'ready' => $t->finished_at?->toIso8601String(),
                     'minutes' => $t->started_at === null ? 0 : intdiv($t->finished_at->getTimestamp() - $t->started_at->getTimestamp(), 60),
                     'late' => (bool) $t->is_late,
+                    'penalty' => $t->penalty_amount?->centavos(),
                 ])->values()->all(),
             ];
         }
@@ -686,6 +688,7 @@ trait DayReaders
             'ready' => $t->finished_at?->toIso8601String(),
             'late_minutes' => intdiv($t->finished_at->getTimestamp() - $t->due_at->getTimestamp(), 60),
             'by' => $t->cleaner->name ?? '',
+            'penalty' => $t->penalty_amount?->centavos(),
         ])->all());
 
         return [
@@ -693,7 +696,11 @@ trait DayReaders
             'shift_id' => $shift?->id,
             'window' => [$start->toIso8601String(), $end->toIso8601String()],
             'people' => $people,
-            'total' => ['cleans' => $tasks->count(), 'late' => $tasks->where('is_late', true)->count()],
+            'total' => [
+                'cleans' => $tasks->count(),
+                'late' => $tasks->where('is_late', true)->count(),
+                'penalty' => (int) $tasks->sum(fn (CleaningTask $t): int => $t->penalty_amount?->centavos() ?? 0),
+            ],
             'late' => $late,
         ];
     }
