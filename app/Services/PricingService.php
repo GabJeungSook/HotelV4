@@ -49,7 +49,16 @@ final class PricingService
         $discountAmount = Money::zero();
 
         if ($discount !== null) {
-            if (! $discount->allows($rate)) {
+            // A discount limited to rates follows the stay option (Gab, 2026-12-01): a room priced by
+            // its own floor or room rate gets the discount its room type's rate for the same option
+            // allows ("6-hour rates only" means any 6-hour stay of that type).
+            $baseRate = match ($kind) {
+                StayKind::Hourly => $card->hourlyRate($roomTypeId, $quantity)['id'] ?? null,
+                StayKind::Overnight => $card->overnightRate($roomTypeId)['id'] ?? null,
+                StayKind::LongStay => $card->hourlyRate($roomTypeId, 24)['id'] ?? null,
+            };
+
+            if (! $discount->allows($rate) && ($baseRate === null || ! $discount->allows($baseRate))) {
                 throw DiscountNotAllowed::onRate($discount->name, $description);
             }
 

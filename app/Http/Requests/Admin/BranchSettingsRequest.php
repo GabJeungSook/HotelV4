@@ -83,6 +83,7 @@ final class BranchSettingsRequest extends FormRequest
             'slip_header' => ['sometimes', 'required', 'string', 'max:80'],
             'address' => ['sometimes', 'required', 'string', 'max:160'],
             'house_rules' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'auto_print_slips' => $flag,
         ];
     }
 

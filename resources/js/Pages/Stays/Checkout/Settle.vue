@@ -22,6 +22,8 @@ export interface Settlement {
     deposit_name: string;
     less_damages: number;
     return: number;
+    /** Of the return, what came in by GCash or card: handed back in cash with a supervisor PIN. */
+    noncash_refund?: number;
 }
 
 const props = defineProps<{ settle: Settlement; methods: PaymentMethodOption[]; loading?: boolean }>();
@@ -58,6 +60,16 @@ const claimTile = computed({ get: () => (claimed.value === null ? null : claimed
             </div>
             <TotalRow label="Return to guest" :amount="settle.return" />
             <OptionTiles v-if="settle.return > 0" v-model="claimTile" class="mt-4" :options="depositTiles" :columns="1" label="Deposit" />
+            <UAlert
+                v-if="settle.return > 0 && (settle.noncash_refund ?? 0) > 0 && claimed !== false"
+                class="mt-3"
+                color="warning"
+                variant="subtle"
+                icon="i-solar-card-bold-duotone"
+                :title="`${formatMoney(settle.noncash_refund ?? 0)} of the deposit was paid by GCash or card`"
+                description="It is handed back in cash from your drawer, so a supervisor approves it with their PIN when you check the guest out."
+                data-test="noncash-refund"
+            />
             <p v-else class="mt-3 text-[13px] text-muted">No deposit is left to hand back.</p>
         </section>
     </div>

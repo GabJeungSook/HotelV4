@@ -47,7 +47,7 @@ final class ShiftQuery
 
         [$definition, $date] = $last === null
             ? $this->calendar->containing($definitions, $this->clock->now())
-            : $this->calendar->following($definitions, $last->shift_definition_id, $last->business_date->toDateString());
+            : $this->calendar->nextAt($definitions, $last->shift_definition_id, $last->business_date->toDateString(), $this->clock->now());
 
         return ['definition' => $definition, 'business_date' => $date, 'last_closed' => $last];
     }

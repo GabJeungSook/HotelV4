@@ -73,6 +73,14 @@ return [
     // within online_minutes; the queue touches last_seen_at at most once a touch_seconds. A
     // waiting room's label turns amber from waiting_warn_minutes (red "Urgent" comes from
     // branches.cleaning_urgent_minutes).
+    // Lobby kiosk limits (Gab, 2026-12-01): a kiosk left unattended cannot fill the board with
+    // holds or guess check-out codes.
+    'kiosk' => [
+        'holds_per_minute' => 3,          // per kiosk
+        'max_open_holds' => 5,            // per branch, holds not yet confirmed or expired
+        'checkout_tries_per_minute' => 5, // wrong room + code lookups per kiosk
+    ],
+
     'housekeeping' => [
         'online_minutes' => 2,
         'touch_seconds' => 60,

@@ -43,5 +43,16 @@ class AppServiceProvider extends ServiceProvider
         // A guard per computer against guessing many accounts; each account also locks after
         // five wrong passwords for 15 minutes (users.locked_until, TRD §9).
         RateLimiter::for('login', fn (Request $request): Limit => Limit::perMinute(30)->by((string) $request->ip()));
+        // The unlock form checks a supervisor's or admin's password, switch-user a member's PIN:
+        // neither counts wrong tries against that person, so both are throttled per computer
+        // and per signed-in user (QA 2026-12-01).
+        RateLimiter::for('pin-unlock', fn (Request $request): array => [
+            Limit::perMinute(5)->by('unlock-user:'.($request->user()->id ?? $request->ip())),
+            Limit::perMinute(5)->by('unlock-ip:'.$request->ip()),
+        ]);
+        RateLimiter::for('switch-user', fn (Request $request): array => [
+            Limit::perMinute(10)->by('switch-user:'.($request->user()->id ?? $request->ip())),
+            Limit::perMinute(10)->by('switch-ip:'.$request->ip()),
+        ]);
     }
 }

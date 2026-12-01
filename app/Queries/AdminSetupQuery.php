@@ -162,7 +162,9 @@ final class AdminSetupQuery
                 'is_active' => $d->is_active,
                 'rate_ids' => $d->rates->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
             ])->values()->all(),
-            'rate_options' => $rates->sortBy(fn (Rate $r): string => sprintf('%08d-%d-%02d', $r->room_type_id, $r->stay_kind === StayKind::Overnight ? 1 : 0, $r->hours))
+            // Room-type rates only: a discount on "Deluxe 6 hrs" covers that option on every Deluxe
+            // room, floor and room rates included (PricingService::quoteStay).
+            'rate_options' => $rates->whereNotNull('room_type_id')->sortBy(fn (Rate $r): string => sprintf('%08d-%d-%02d', $r->room_type_id, $r->stay_kind === StayKind::Overnight ? 1 : 0, $r->hours))
                 ->map(fn (Rate $r): array => ['value' => $r->id, 'label' => ($typeNames[$r->room_type_id] ?? '').' '.$label($r)])->values()->all(),
             'extension_rule' => $branch->extension_rule->value,
         ];
@@ -260,6 +262,7 @@ final class AdminSetupQuery
                 'slip_header' => $branch->slip_header,
                 'address' => $branch->address,
                 'house_rules' => $branch->house_rules,
+                'auto_print_slips' => $branch->auto_print_slips,
             ],
             'methods' => array_map(
                 fn (PaymentMethod $m): array => ['value' => $m->value, 'label' => $m->label()],

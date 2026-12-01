@@ -114,7 +114,7 @@ it('shows "All good." data as an empty list when nothing needs attention', funct
     expect(app(AttentionList::class)->rows([Hotel::branch()->id], Hotel::user('ramil.ortega')))->toBe([]);
 });
 
-it('resets a stuck cleaning: the task is reset, a new one is queued with the same deadline, the room is to clean', function (): void {
+it('resets a stuck cleaning: the task is reset, a new one is queued with a fresh deadline, the room is to clean', function (): void {
     Hotel::openShift();
     $task = stuckCleaning();
     $this->travelClock(70);
@@ -124,7 +124,7 @@ it('resets a stuck cleaning: the task is reset, a new one is queued with the sam
     $fresh = CleaningTask::query()->where('room_id', $task->room_id)->where('status', CleaningStatus::Queued)->firstOrFail();
     expect($task->fresh()->status)->toBe(CleaningStatus::Reset)
         ->and($fresh->queued_at->equalTo($task->queued_at))->toBeTrue()
-        ->and($fresh->due_at->equalTo($task->due_at))->toBeTrue()
+        ->and($fresh->due_at->equalTo(app(Clock::class)->now()->addMinutes(Hotel::branch()->cleaning_deadline_minutes)))->toBeTrue() // fresh deadline (Gab, 2026-12-01)
         ->and(Hotel::room('101')->status)->toBe(RoomStatus::Uncleaned)
         ->and(AuditLog::query()->where('action', 'cleaning.reset')->exists())->toBeTrue();
 

@@ -121,7 +121,7 @@ class ShiftSession extends Model
     /** @return HasOne<CashCount, $this> */
     public function cashCount(): HasOne
     {
-        return $this->hasOne(CashCount::class);
+        return $this->hasOne(CashCount::class)->whereDoesntHave('redo');
     }
 
     /** @return HasOne<ShiftHandover, $this> */

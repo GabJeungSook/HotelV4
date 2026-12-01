@@ -302,7 +302,7 @@ final class ReportScreenQuery
                     (string) $m['room_type'],
                     (string) $m['details'],
                     (string) $m['by'],
-                    ((int) $m['amount']) !== 0 ? number_format(((int) $m['amount']) / 100, 2) : '',
+                    ((int) $m['amount']) !== 0 ? ZPaper::csvAmount((int) $m['amount']) : '',
                 ], $r['rows']),
             ],
             [
@@ -347,7 +347,7 @@ final class ReportScreenQuery
             [
                 'title' => "Expenses by category {$r['from']} to {$r['to']}",
                 'columns' => ['Category', 'Count', 'Amount'],
-                'rows' => array_map(fn (array $c): array => [(string) $c['category'], (string) $c['count'], number_format(((int) $c['amount']) / 100, 2)], $r['by_category']),
+                'rows' => array_map(fn (array $c): array => [(string) $c['category'], (string) $c['count'], ZPaper::csvAmount((int) $c['amount'])], $r['by_category']),
             ],
             [
                 'title' => 'Every expense',
@@ -357,7 +357,7 @@ final class ReportScreenQuery
                     (string) $m['category'],
                     (string) $m['note'],
                     (string) $m['by'],
-                    number_format(((int) $m['amount']) / 100, 2),
+                    ZPaper::csvAmount((int) $m['amount']),
                 ], $r['rows']),
             ],
         ];
@@ -371,7 +371,7 @@ final class ReportScreenQuery
      */
     public function ownerSummaryTables(array $summary): array
     {
-        $peso = static fn (mixed $c): string => number_format(((int) $c) / 100, 2);
+        $peso = static fn (mixed $c): string => ZPaper::csvAmount((int) $c);
         $rows = array_map(static fn (array $r): array => [
             (string) $r['name'],
             $peso($r['sales']),

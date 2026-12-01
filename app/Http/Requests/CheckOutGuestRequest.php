@@ -26,6 +26,8 @@ final class CheckOutGuestRequest extends FormRequest
             'amount' => ['nullable', 'integer', 'min:1', 'max:100000000'],
             'reference_no' => ['nullable', 'required_if:method,gcash,card', 'string', 'max:40'],
             'deposit_claimed' => ['required', 'boolean'],
+            'approver_id' => ['nullable', 'integer'],
+            'pin' => ['nullable', 'required_with:approver_id', 'string', 'digits:4'],
         ];
     }
 }

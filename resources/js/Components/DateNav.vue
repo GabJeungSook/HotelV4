@@ -4,15 +4,22 @@ import { formatDateTime } from '@/Composables/useDateTime';
 
 /**
  * The business-date control of the reports (DESIGN_SYSTEM UCalendar): "‹ Wed, 11 Nov 2026 ›".
- * The arrows step one day (or `step` days); the middle button opens the calendar. The value is a
- * plain "YYYY-MM-DD" business date; the page puts it in the query string.
+ * The arrows step one day (or `step` days, or with `months` whole calendar months, so a month
+ * view never skips a short month); the middle button opens the calendar. The value is a plain
+ * "YYYY-MM-DD" business date; the page puts it in the query string.
  */
-const props = withDefaults(defineProps<{ step?: number; label?: string }>(), { step: 1, label: undefined });
+const props = withDefaults(defineProps<{ step?: number; months?: boolean; label?: string }>(), { step: 1, months: false, label: undefined });
 const model = defineModel<string>({ required: true });
 
-function shift(date: string, days: number): string {
+function shift(date: string, by: number): string {
     const d = new Date(`${date}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + days);
+
+    if (props.months) {
+        // The 1st of the month `by` months away: 31 Jan → 1 Feb, never 2 Mar.
+        return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + Math.sign(by), 1)).toISOString().slice(0, 10);
+    }
+
+    d.setUTCDate(d.getUTCDate() + by);
 
     return d.toISOString().slice(0, 10);
 }

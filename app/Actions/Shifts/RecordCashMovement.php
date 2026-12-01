@@ -86,7 +86,7 @@ final class RecordCashMovement
                 }
 
                 if ($kind === CashMovementKind::ShortagePayment) {
-                    $this->assertShortShift($forShiftId, $branchId);
+                    $this->assertShortShift($forShiftId, $branchId, $amount);
                 } else {
                     $forShiftId = null;
                 }
@@ -148,16 +148,37 @@ final class RecordCashMovement
         }
     }
 
-    private function assertShortShift(?int $forShiftId, int $branchId): void
+    /**
+     * The short shift exists, and this payment does not take the total paid back above its
+     * shortage (Gab, 2026-12-01): an over-payment would inflate the paying shift's expected cash.
+     * Voided payments don't count. The short shift's row is locked so two desks can't both fit.
+     */
+    private function assertShortShift(?int $forShiftId, int $branchId, Money $amount): void
     {
         $short = $forShiftId === null ? null : ShiftSession::query()->withoutGlobalScopes()
             ->where('branch_id', $branchId)
             ->where('status', ShiftStatus::Closed)
             ->where('variance_amount', '<', 0)
+            ->lockForUpdate()
             ->find($forShiftId);
 
         if ($short === null) {
             throw ActionRefused::because('Pick the shift that was short.');
+        }
+
+        $paid = Money::ofCentavos((int) CashMovement::query()->withoutGlobalScopes()
+            ->where('kind', CashMovementKind::ShortagePayment)
+            ->where('for_shift_id', $short->id)
+            ->whereNull('voided_at')
+            ->sum('amount'));
+        $left = ($short->variance_amount ?? Money::zero())->abs()->minus($paid);
+
+        if (! $left->isPositive()) {
+            throw ActionRefused::because('This shortage is already paid back in full.');
+        }
+
+        if ($amount->greaterThan($left)) {
+            throw ActionRefused::because("Only {$left->format()} is left to pay back on that shift.");
         }
     }
 

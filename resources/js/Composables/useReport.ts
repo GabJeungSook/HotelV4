@@ -18,7 +18,10 @@ export function useReport() {
     const sheetLabel = ref<string | undefined>(undefined);
     const sheetLoading = ref(false);
 
+    let last: { figure: string; label: string; extra: Record<string, unknown> } | null = null;
+
     function drill(figure: string, label: string, extra: Record<string, unknown> = {}): void {
+        last = { figure, label, extra };
         sheetLabel.value = label;
         sheetOpen.value = true;
         sheetLoading.value = true;
@@ -29,11 +32,18 @@ export function useReport() {
         });
     }
 
+    /** Another page of the open drill (LedgerSheet's Earlier / Later). */
+    function drillPage(page: number): void {
+        if (last) {
+            drill(last.figure, last.label, { ...last.extra, page });
+        }
+    }
+
     function download(url: string): void {
         window.location.href = url;
     }
 
-    return { go, drill, sheetOpen, sheetLabel, sheetLoading, download, log: usePrintLog() };
+    return { go, drill, drillPage, sheetOpen, sheetLabel, sheetLoading, download, log: usePrintLog() };
 }
 
 export type { Ledger };

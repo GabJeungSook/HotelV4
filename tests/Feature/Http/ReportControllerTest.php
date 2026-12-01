@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\DayClosing;
 use App\Models\PrintLog;
 use App\Models\ShiftSession;
+use App\Queries\ReportQuery;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoShiftSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -253,4 +254,26 @@ it('puts the reports in the back office menu', function (): void {
     $this->actingAs($this->backoffice)->get('/reports')->assertInertia(fn (Assert $page) => $page
         ->where('nav', fn ($nav) => collect(collect($nav)->firstWhere('heading', 'Reports')['items'][0]['children'])->pluck('label')->all() === ['Report hub', 'Shift reports', 'Z-report', 'Daily sales', 'Occupancy', 'Housekeeping', 'Inventory', 'Audit trail']
             && collect(collect($nav)->firstWhere('heading', 'Analytics')['items'])->pluck('key')->all() === ['stats']));
+});
+
+it('pages a long drill and keeps the total and count of every row (Gab, 2026-12-01)', function (): void {
+    $queries = app(ReportQuery::class);
+    $first = $queries->ledger([$this->am->id], 'expenses', 1, 2);
+    $second = $queries->ledger([$this->am->id], 'expenses', 2, 2);
+
+    expect([count($first['rows']), $first['count'], $first['total']])->toBe([2, 3, 65000])
+        ->and([count($second['rows']), $second['count'], $second['total']])->toBe([1, 3, 65000])
+        ->and(array_sum(array_column([...$first['rows'], ...$second['rows']], 'amount')))->toBe(65000);
+});
+
+it('lists the guests behind the two unpaid lines of the Z-report', function (): void {
+    $queries = app(ReportQuery::class);
+    $totals = $this->am->totals;
+    $out = $queries->ledger([$this->am->id], 'unpaid_out');
+    $in = $queries->ledger([$this->am->id], 'unpaid_in');
+
+    expect($out['total'])->toBe((int) data_get($totals, 'unpaid.forwarded_out'))
+        ->and($in['total'])->toBe((int) data_get($totals, 'unpaid.forwarded_in'))
+        ->and($out['count'] + $in['count'])->toBeGreaterThan(0)
+        ->and(collect([...$out['rows'], ...$in['rows']])->every(fn (array $r): bool => $r['amount'] > 0 && str_contains($r['description'], 'unpaid')))->toBeTrue();
 });

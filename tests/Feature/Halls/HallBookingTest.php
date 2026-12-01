@@ -12,6 +12,7 @@ use App\Enums\LineKind;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentMethod;
 use App\Exceptions\ActionRefused;
+use App\Http\Middleware\EnsureDeviceKey;
 use App\Models\FolioLine;
 use App\Models\Hall;
 use App\Models\Payment;
@@ -147,4 +148,15 @@ it('reconciles a completed hall booking in the shift totals', function (): void 
     expect($shift->totals['sales']['event_hall'])->toBe(1100000)
         ->and($shift->totals['sales']['total'])->toBe((int) FolioLine::query()->where('shift_session_id', $shift->id)->sum('amount'))
         ->and(app(ReportService::class)->recompute($shift)['sales'])->toEqual($shift->totals['sales']);
+});
+
+it('answers bad deposit and complete forms with a validation message, never a server error', function (): void {
+    Hotel::openShift($this->jessa);
+    $booking = ($this->reserve)();
+    $this->actingAs($this->jessa)->withUnencryptedCookie(EnsureDeviceKey::COOKIE, (string) Str::uuid());
+
+    $this->post("/halls/{$booking->id}/deposit", ['method' => 'deposit', 'amount' => 10000, 'idempotency_key' => (string) Str::uuid()])->assertSessionHasErrors('method');
+    $this->post("/halls/{$booking->id}/deposit", ['method' => 'cash', 'amount' => 10000])->assertSessionHasErrors('idempotency_key');
+    $this->post("/halls/{$booking->id}/deposit", ['method' => 'cash', 'amount' => -5, 'idempotency_key' => (string) Str::uuid()])->assertSessionHasErrors('amount');
+    $this->post("/halls/{$booking->id}/complete", ['method' => 'bitcoin', 'amount' => 100])->assertSessionHasErrors('method');
 });

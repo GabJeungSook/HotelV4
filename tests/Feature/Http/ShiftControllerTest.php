@@ -256,7 +256,11 @@ it('hands over, signs the other outgoing member out, and lands on the slip', fun
     $shift = Hotel::closeToStep4(Hotel::frontdesk());
 
     $this->post('/shift/close', ['step' => 'handover', 'receiver_id' => Hotel::user('mark.sumagaysay')->id, 'received_cash' => $shift->counted_cash?->centavos(), 'pin' => Hotel::PIN])
-        ->assertRedirect("/shift/{$shift->id}/report");
+        ->assertRedirect("/shift/{$shift->id}/report?handed_over=1");
+
+    // The slip then signs the outgoing front desk out (Gab, 2026-12-01); someone else opening it does not.
+    $this->get("/shift/{$shift->id}/report?handed_over=1")->assertInertia(fn (Assert $page) => $page->where('sign_out_after', true));
+    $this->actingAs(Hotel::supervisor())->get("/shift/{$shift->id}/report?handed_over=1")->assertInertia(fn (Assert $page) => $page->where('sign_out_after', false));
 
     expect($shift->refresh()->status)->toBe(ShiftStatus::Closed)
         ->and(ShiftSession::query()->where('status', ShiftStatus::Open)->value('opened_by'))->toBe(Hotel::user('mark.sumagaysay')->id)
@@ -277,7 +281,7 @@ it('closes without handover with a supervisor PIN', function (): void {
     $shift = Hotel::closeToStep4(Hotel::frontdesk());
 
     $this->post('/shift/close', ['step' => 'without_handover'])->assertSessionHasErrors(['approver_id', 'pin']);
-    $this->post('/shift/close', ['step' => 'without_handover', 'approver_id' => Hotel::supervisor()->id, 'pin' => Hotel::PIN])->assertRedirect("/shift/{$shift->id}/report");
+    $this->post('/shift/close', ['step' => 'without_handover', 'approver_id' => Hotel::supervisor()->id, 'pin' => Hotel::PIN])->assertRedirect("/shift/{$shift->id}/report?handed_over=1");
 
     expect($shift->refresh()->status)->toBe(ShiftStatus::Closed)->and(ShiftSession::query()->where('status', '!=', ShiftStatus::Closed)->count())->toBe(0);
 });

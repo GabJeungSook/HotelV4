@@ -31,7 +31,7 @@ final class SaveCountDraft
         return $this->transaction->run(function () use ($by, $branchId, $pieces): CashCountDraft {
             $shift = $this->currentShift->for($branchId);
 
-            if ($shift->status !== ShiftStatus::Closing || CashCount::query()->where('shift_session_id', $shift->id)->exists()) {
+            if ($shift->status !== ShiftStatus::Closing || CashCount::query()->current()->where('shift_session_id', $shift->id)->exists()) {
                 throw ActionRefused::because('There is no count being typed on this shift.');
             }
 

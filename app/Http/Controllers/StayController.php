@@ -395,7 +395,7 @@ final class StayController extends Controller
         $checkoutEnabled = (bool) Branch::query()->whereKey($stay->branch_id)->value('kiosk_checkout_enabled');
 
         return Inertia::render('Stays/Checkout', [
-            'screen' => fn (): array => $this->screens->checkout($stay, $key, $remote, $this->quantities($request->array('damages'))),
+            'screen' => fn (): array => $this->screens->checkout($stay, $key, $remote, $this->quantities($request->array('damages')), $this->user($request)),
             'gate' => ['enabled' => $checkoutEnabled, 'requested' => $stay->checkout_requested_at !== null],
         ]);
     }
@@ -416,6 +416,8 @@ final class StayController extends Controller
     {
         Gate::authorize('update', $stay);
         $pay = $request->filled('method') && $request->filled('amount');
+        // A GCash/card deposit handed back in cash needs a supervisor PIN (sent only then).
+        [$approver, $pin] = $request->filled('approver_id') ? $this->approval($request) : [null, null];
 
         $checkOut->handle(
             $this->user($request),
@@ -427,6 +429,9 @@ final class StayController extends Controller
             $pay ? Money::ofCentavos($request->integer('amount')) : null,
             $pay && $request->filled('reference_no') ? $request->string('reference_no')->trim()->toString() : null,
             $request->boolean('deposit_claimed'),
+            $approver,
+            $pin,
+            $approver === null ? null : EnsureDeviceKey::of($request),
         );
 
         return redirect()->route('stays.checkout', $stay);

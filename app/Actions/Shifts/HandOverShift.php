@@ -90,8 +90,8 @@ final class HandOverShift
             $this->close->freeze($shift, $by, $handoverNote);
 
             $definitions = ShiftDefinition::query()->withoutGlobalScopes()->where('branch_id', $branchId)->where('is_active', true)->get()->all();
-            [$definition, $date] = $this->calendar->following($definitions, $shift->shift_definition_id, $shift->business_date->toDateString());
             $now = $this->clock->now();
+            [$definition, $date] = $this->calendar->nextAt($definitions, $shift->shift_definition_id, $shift->business_date->toDateString(), $now);
             $note = $differenceNote === null || $differenceNote === '' ? null : mb_substr($differenceNote, 0, 255);
 
             $next = ShiftSession::query()->create([
@@ -181,7 +181,7 @@ final class HandOverShift
             throw ActionRefused::because('Start the close first (Close shift, then Next: count cash).');
         }
 
-        $count = CashCount::query()->where('shift_session_id', $shift->id)->first()
+        $count = CashCount::query()->current()->where('shift_session_id', $shift->id)->first()
             ?? throw ActionRefused::because('Count the cash first.');
 
         if ($shift->expected_cash === null) {

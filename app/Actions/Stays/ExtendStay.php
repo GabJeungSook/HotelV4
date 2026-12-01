@@ -68,7 +68,11 @@ final class ExtendStay
                     $locked->room_type_id, $locked->stay_kind, $locked->cycle_hours_used, $hours,
                 );
 
-                $line = $this->ledger->line($shift, $locked, $by, LineKind::Extension, "Extension {$hours} hrs", $quote->amount, idempotencyKey: $idempotencyKey);
+                // The line remembers its hours and the cycle before it, so a void can undo it.
+                $line = $this->ledger->line(
+                    $shift, $locked, $by, LineKind::Extension, "Extension {$hours} hrs", $quote->amount,
+                    idempotencyKey: $idempotencyKey, extensionHours: $hours, cycleHoursBefore: $locked->cycle_hours_used,
+                );
 
                 $locked->update([
                     'expected_checkout_at' => $locked->expected_checkout_at->addHours($hours),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\Stays\ConfirmKioskHold;
 use App\Actions\Stays\HoldRoom;
 use App\Actions\Stays\ReleaseKioskHold;
+use App\Actions\Stays\RequestKioskCheckout;
 use App\Actions\Stays\ReserveRoom;
 use App\Actions\Stays\ResolveHeldDiscount;
 use App\Enums\DepositType;
@@ -21,12 +22,15 @@ use App\Exceptions\NotAvailable;
 use App\Exceptions\RoomTaken;
 use App\Models\FolioLine;
 use App\Models\Payment;
+use App\Models\Rate;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\ShiftSession;
 use App\Models\Stay;
 use App\Models\User;
+use App\Queries\HoldScreenQuery;
 use App\Queries\StayQuery;
+use App\Support\GuestName;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
@@ -44,6 +48,8 @@ use Tests\Support\Hotel;
 beforeEach(function (): void {
     $this->seed(DatabaseSeeder::class);
     $this->freezeClock('2026-11-12 01:00:00'); // 9:00 AM in Manila
+    // Many holds in one frozen minute here; the limits have their own tests below.
+    config(['hotel.kiosk.holds_per_minute' => 100, 'hotel.kiosk.max_open_holds' => 100]);
     $this->kiosk = Hotel::user('kiosk-gensan-1');
     $this->deluxe = RoomType::query()->where('name', 'Deluxe')->firstOrFail();
     $this->hold = fn (int $hours = 6, string $name = 'Carlo Dumandan', ?string $key = null, ?int $typeId = null): Stay => app(HoldRoom::class)
@@ -401,4 +407,69 @@ it('is used by the kiosk device only', function (): void {
     expect(Gate::forUser($this->kiosk)->allows('hold', Stay::class))->toBeTrue()
         ->and(Gate::forUser(Hotel::frontdesk())->allows('hold', Stay::class))->toBeFalse()
         ->and(Gate::forUser(User::query()->where('username', 'ramil.ortega')->sole())->allows('hold', Stay::class))->toBeFalse();
+});
+
+it('charges the price the kiosk showed even if the rate changed before the desk confirmed', function (): void {
+    $stay = ($this->hold)(); // Deluxe 6 hrs ₱450 − Promo ₱50 = ₱400 held
+    Rate::query()->where('room_type_id', $this->deluxe->id)->where('hours', 6)->update(['amount' => 52000]); // admin raises it to ₱520
+    Hotel::openShift();
+
+    app(ConfirmKioskHold::class)->handle(Hotel::frontdesk(), $stay, PaymentMethod::Cash, (string) Str::uuid(), Money::ofCentavos(100000));
+
+    expect(Payment::query()->where('stay_id', $stay->id)->where('kind', PaymentKind::Payment)->sole()->amount?->centavos())->toBe(40000)
+        ->and($stay->fresh()->quoted_amount?->centavos())->toBe(40000)
+        ->and(app(StayQuery::class)->balanceDue($stay->id)->isZero())->toBeTrue();
+});
+
+it('shows the desk the held price and the right stay length on the confirm screen, long stay included', function (): void {
+    $stay = ($this->hold)();
+    Rate::query()->where('room_type_id', $this->deluxe->id)->where('hours', 6)->update(['amount' => 52000]);
+    expect(app(HoldScreenQuery::class)->confirm($stay->fresh())['total'])->toBe(40000 + 20000); // held ₱400 + key ₱200
+
+    $long = app(HoldRoom::class)->handle($this->kiosk, $this->deluxe->id, StayKind::LongStay, 3, 'Ana Long', null, (string) Str::uuid());
+    expect(app(HoldScreenQuery::class)->confirm($long->fresh())['total'])->toBe($long->quoted_amount->centavos() + 20000);
+});
+
+/*
+| Kiosk limits (Gab, 2026-12-01): 3 holds a minute per kiosk, 5 open holds per branch, 5 wrong
+| check-out lookups a minute, and the lobby never shows a full guest name.
+*/
+
+it('takes at most three holds a minute from one kiosk; a retry of the same hold does not count', function (): void {
+    config(['hotel.kiosk.holds_per_minute' => 3]);
+    $key = (string) Str::uuid();
+    ($this->hold)(6, 'Ana Uno', $key);
+    ($this->hold)(6, 'Ana Uno', $key); // same hold again
+    ($this->hold)(6, 'Ben Dos');
+    ($this->hold)(6, 'Cy Tres');
+
+    expect(fn () => ($this->hold)(6, 'Dan Cuatro'))->toThrow(ActionRefused::class, 'Too many holds');
+
+    $this->travelClock(2);
+    expect(($this->hold)(6, 'Dan Cuatro')->state)->toBe(StayState::Held);
+});
+
+it('keeps at most a set number of rooms on hold from the kiosk at once (5 by default)', function (): void {
+    config(['hotel.kiosk.max_open_holds' => 2]); // the branch setting is 5; 2 keeps the test small
+    ($this->hold)(6, 'Ana Uno');
+    ($this->hold)(6, 'Ben Dos');
+
+    expect(fn () => ($this->hold)(6, 'Cy Tres'))->toThrow(ActionRefused::class, 'already on hold');
+});
+
+it('stops guessing check-out codes after five wrong tries a minute', function (): void {
+    $checkout = app(RequestKioskCheckout::class);
+    $branchId = Hotel::branch()->id;
+
+    foreach (range(1, 5) as $i) {
+        expect(fn () => $checkout->find($branchId, '101', "WRONG{$i}"))->toThrow(ActionRefused::class, 'could not find');
+    }
+
+    expect(fn () => $checkout->find($branchId, '101', 'WRONG6'))->toThrow(ActionRefused::class, 'Too many tries');
+});
+
+it('masks the guest name on the kiosk', function (): void {
+    expect(GuestName::mask('Juan  Dela Cruz'))->toBe('J*** C.')
+        ->and(GuestName::mask('ana'))->toBe('A***')
+        ->and(GuestName::mask(''))->toBe('');
 });

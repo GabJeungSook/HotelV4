@@ -6,6 +6,7 @@ use App\Actions\Admin\SaveListReason;
 use App\Actions\Admin\SaveRate;
 use App\Actions\Admin\SaveShiftDefinition;
 use App\Actions\Admin\UpdateBranchSettings;
+use App\Actions\Stays\CheckOutGuest;
 use App\Enums\PaymentMethod;
 use App\Enums\ReasonKind;
 use App\Enums\StayKind;
@@ -100,7 +101,7 @@ it('refuses hourly stays on with no blocks', function (): void {
 it('saves the modules, the stale-shift limit, the VAT block and the slip settings', function (): void {
     ($this->update)(['kiosk_enabled' => false, 'cleaning_target_minutes' => 20, 'shift_stale_block_minutes' => 180]);
     ($this->update)(['vat_enabled' => true, 'vat_rate_percent' => 12, 'tin' => '123-456-789-000', 'registered_name' => 'Dalisay Hospitality Inc.']);
-    ($this->update)(['slip_header' => 'HOTEL DALISAY', 'house_rules' => "No pets.\nNo smoking."]);
+    ($this->update)(['slip_header' => 'HOTEL DALISAY', 'house_rules' => "No pets.\nNo smoking.", 'auto_print_slips' => false]);
 
     $branch = Hotel::branch();
     expect($branch->kiosk_enabled)->toBeFalse()
@@ -108,6 +109,7 @@ it('saves the modules, the stale-shift limit, the VAT block and the slip setting
         ->and($branch->vat_enabled)->toBeTrue()
         ->and($branch->tin)->toBe('123-456-789-000')
         ->and($branch->house_rules)->toBe("No pets.\nNo smoking.")
+        ->and($branch->auto_print_slips)->toBeFalse() // the slip page then waits for Print
         ->and(AuditLog::query()->where('action', 'settings.updated')->count())->toBe(3);
 });
 
@@ -264,4 +266,13 @@ it('brings the hourly options back when hourly stays are switched on again', fun
     $this->actingAs($this->admin)->get('/admin/rates')->assertInertia(fn (Assert $page) => $page
         ->where('columns', fn ($c) => collect($c)->pluck('key')->contains('hourly-6')));
     expect(Branch::query()->find($this->branchId)?->hourly_enabled)->toBeTrue();
+});
+
+it('refuses to switch housekeeping off while rooms still wait for or are being cleaned', function (): void {
+    Hotel::openShift();
+    $stay = Hotel::checkIn('205', 6);
+    app(CheckOutGuest::class)->handle(Hotel::frontdesk(), $stay); // 205 → uncleaned, a task is queued
+
+    expect(fn () => ($this->update)(['housekeeping_enabled' => false]))->toThrow(ActionRefused::class, 'still waiting to be cleaned')
+        ->and(Hotel::branch()->refresh()->housekeeping_enabled)->toBeTrue();
 });

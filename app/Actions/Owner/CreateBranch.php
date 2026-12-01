@@ -175,7 +175,9 @@ final class CreateBranch
         $copied['room_types'] = count($typeIds);
 
         $rateIds = [];
-        foreach (Rate::query()->withoutGlobalScopes()->where('branch_id', $source->id)->orderBy('id')->get() as $rate) {
+        // Room-type rates only: a floor or room rate belongs to the source's own floors and rooms,
+        // which are never copied (it has no room type, and copying it crashed — QA 2026-12-01).
+        foreach (Rate::query()->withoutGlobalScopes()->where('branch_id', $source->id)->whereNotNull('room_type_id')->orderBy('id')->get() as $rate) {
             $rateIds[$rate->id] = $this->copy($rate, $branch, ['room_type_id' => $typeIds[$rate->room_type_id]])->id;
         }
         $copied['rates'] = count($rateIds);
@@ -186,7 +188,7 @@ final class CreateBranch
         foreach ($discounts as $discount) {
             /** @var Discount $new */
             $new = $this->copy($discount, $branch);
-            $new->rates()->attach($discount->rates->map(fn (Rate $r): int => $rateIds[$r->id])->all());
+            $new->rates()->attach($discount->rates->filter(fn (Rate $r): bool => isset($rateIds[$r->id]))->map(fn (Rate $r): int => $rateIds[$r->id])->values()->all());
         }
         $copied['discounts'] = $discounts->count();
 

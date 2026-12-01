@@ -76,11 +76,16 @@ final class HoldScreenQuery
 
         try {
             $quote = $this->pricing->quoteStay(
-                RateCard::forBranch($branch), $stay->room_type_id, $stay->stay_kind, (int) ($stay->hours ?? 1), $now,
+                // hours, or the nights/days of a long stay — a long-stay hold has no hours (QA 2026-12-01).
+                RateCard::forBranch($branch), $stay->room_type_id, $stay->stay_kind, (int) ($stay->hours ?? $stay->nights ?? $stay->days ?? 1), $now,
                 $discount === null ? null : DiscountTerms::of($discount),
                 roomId: $stay->room_id, floorId: $stay->room?->floor_id,
             );
-            $lines[] = ['label' => "Room · {$quote->description}", 'amount' => $quote->roomAmount->centavos()];
+            // The held price, as ConfirmKioskHold charges it: a rate changed since the hold does
+            // not apply to it (Gab, 2026-12-01).
+            $held = $stay->quoted_amount;
+            $room = $held !== null && ! $held->equals($quote->netRoomAmount()) ? $held->plus($quote->discountAmount) : $quote->roomAmount;
+            $lines[] = ['label' => "Room · {$quote->description}", 'amount' => $room->centavos()];
 
             if ($quote->discountAmount->isPositive()) {
                 $lines[] = ['label' => $discount->name ?? 'Discount', 'amount' => $quote->discountAmount->negate()->centavos()];
@@ -90,7 +95,7 @@ final class HoldScreenQuery
                 $lines[] = ['label' => "{$branch->deposit_name} deposit", 'amount' => $quote->depositAmount->centavos()];
             }
 
-            $total = $quote->totalToCollect()->centavos();
+            $total = $room->minus($quote->discountAmount)->plus($quote->depositAmount)->centavos();
             $discountText = $quote->discountAmount->isPositive() ? $quote->discountAmount->format().' applied' : 'None';
         } catch (RateNotFound|DiscountNotAllowed $e) {
             $missing = $e->getMessage();
@@ -118,6 +123,7 @@ final class HoldScreenQuery
             'total' => $total,
             'missing' => $missing,
             'methods' => $this->screens->methods($branch, false),
+            'auto_print' => $branch->auto_print_slips,
             'now' => $now->toIso8601String(),
         ];
     }

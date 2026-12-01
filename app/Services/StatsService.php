@@ -80,8 +80,11 @@ final class StatsService
                 ->groupBy('local_date', 'hour')->orderBy('local_date')->orderBy('hour')
                 ->selectRaw('local_date, hour, SUM(net_sales_amount) AS s, SUM(checkins) AS c')->get()
                 ->keyBy(fn ($r): string => substr((string) $r->local_date, 0, 10).' '.str_pad((string) $r->hour, 2, '0', STR_PAD_LEFT));
-            $start = CarbonImmutable::parse($from);
-            $end = CarbonImmutable::parse($to)->addDay();
+            // Over the business day, not midnight to midnight (QA 2026-12-01): the rows are picked
+            // by business_date, so a sale at 3 AM that belongs to the day before is drawn on it.
+            $startHour = $this->dayStartHour($branchIds);
+            $start = CarbonImmutable::parse($from)->addHours($startHour);
+            $end = CarbonImmutable::parse($to)->addDay()->addHours($startHour);
             for ($t = $start; $t->lessThan($end); $t = $t->addHour()) {
                 $key = $t->format('Y-m-d H');
                 $points[] = ['key' => $t->format('Y-m-d\TH:00'), 'sales' => (int) ($rows[$key]->s ?? 0), 'checkins' => (int) ($rows[$key]->c ?? 0)];
@@ -243,6 +246,23 @@ final class StatsService
     private function daily(array $branchIds, string $from, string $to): Builder
     {
         return $this->table('daily_summaries', $branchIds, $from, $to);
+    }
+
+    /**
+     * The hour the business day starts: the first shift's start (the earliest of the branches).
+     *
+     * @param  list<int>  $branchIds
+     */
+    private function dayStartHour(array $branchIds): int
+    {
+        $hours = [];
+
+        foreach ($branchIds as $id) {
+            $start = $this->db->table('shift_definitions')->where('branch_id', $id)->where('is_active', true)->orderBy('sort_order')->value('starts_at');
+            $hours[] = $start === null ? 0 : (int) substr((string) $start, 0, 2);
+        }
+
+        return $hours === [] ? 0 : min($hours);
     }
 
     /** @param  list<int>  $branchIds */

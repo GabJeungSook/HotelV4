@@ -11,6 +11,7 @@ use App\Exceptions\NoOpenShift;
 use App\Exceptions\ShiftAlreadyOpen;
 use App\Exceptions\ShiftFull;
 use App\Models\Approval;
+use App\Models\DayClosing;
 use App\Models\ShiftDefinition;
 use App\Models\ShiftHandover;
 use App\Models\ShiftMember;
@@ -174,3 +175,16 @@ it('does not count a supervisor toward the front desk limit, and joining twice c
 it('refuses to join when no shift is open', function (): void {
     app(JoinShift::class)->handle(Hotel::frontdesk(), $this->branch->id);
 })->throws(NoOpenShift::class);
+
+it('refuses to open a shift on a business day already closed, or before the last closed shift, even with a PIN', function (): void {
+    closedShift('AM', '2026-11-12');
+    DayClosing::factory()->create(['branch_id' => $this->branch->id, 'business_date' => '2026-11-12']);
+    $pm = ShiftDefinition::query()->where('name', 'PM')->firstOrFail();
+    $am = ShiftDefinition::query()->where('name', 'AM')->firstOrFail();
+    $open = fn (int $definitionId, string $date) => app(OpenShift::class)->handle(
+        Hotel::frontdesk(), $this->branch->id, Money::ofCentavos(500000), null, $definitionId, $date, Hotel::supervisor(), Hotel::PIN, Hotel::device(),
+    );
+
+    expect(fn () => $open($pm->id, '2026-11-12'))->toThrow(ActionRefused::class, 'already closed')
+        ->and(fn () => $open($am->id, '2026-11-11'))->toThrow(ActionRefused::class, 'before the last closed shift');
+});

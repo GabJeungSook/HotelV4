@@ -78,7 +78,7 @@ function openCell(col: Column, rowKey: string, label: string): void {
         </PageHeader>
 
         <div class="no-print mb-4 flex flex-wrap items-center gap-3">
-            <DateNav v-model="date" :step="step" />
+            <DateNav v-model="date" :step="step" :months="report.range === 'month'" />
             <PeriodSegments
                 v-model="range"
                 label="Range"
@@ -132,6 +132,6 @@ function openCell(col: Column, rowKey: string, label: string): void {
             <CheckResult v-else :differences="report.reconcile.differences" :pass-text="`${sumText} The nightly check found no mismatch for these days.`" />
         </div>
 
-        <LedgerSheet v-model:open="r.sheetOpen.value" :ledger="ledger ?? null" :label="r.sheetLabel.value" :loading="r.sheetLoading.value" />
+        <LedgerSheet v-model:open="r.sheetOpen.value" :ledger="ledger ?? null" :label="r.sheetLabel.value" :loading="r.sheetLoading.value" @page="r.drillPage" />
     </BackOfficeLayout>
 </template>

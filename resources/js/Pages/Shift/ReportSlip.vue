@@ -1,7 +1,7 @@
 <!-- Mockup 26 -->
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Slip from '@/Components/Slip.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import { formatDateTime } from '@/Composables/useDateTime';
@@ -34,6 +34,8 @@ const props = defineProps<{
     header: string;
     sections: Row[][];
     handover: { received_by: string | null; received_cash: number | null; difference: number; note: string | null } | null;
+    /** Right after their own hand-over: sign the outgoing front desk out once the slip is done. */
+    sign_out_after?: boolean;
 }>();
 
 const { props: shared } = useShared();
@@ -102,6 +104,38 @@ async function print(): Promise<void> {
 function signOut(): void {
     router.post(route('logout'));
 }
+
+// After the hand-over the outgoing front desk is signed out (Gab, 2026-12-01): as soon as the
+// print dialog closes, or after two minutes if the slip is not printed. Logging out never closes
+// a shift; the shift is already handed over here.
+const AUTO_SIGN_OUT_SECONDS = 120;
+const secondsLeft = ref(AUTO_SIGN_OUT_SECONDS);
+let timer: ReturnType<typeof setInterval> | undefined;
+
+function afterPrint(): void {
+    setTimeout(signOut, 400);
+}
+
+onMounted(() => {
+    if (!props.sign_out_after || !shared.value.auth) {
+        return;
+    }
+
+    window.addEventListener('afterprint', afterPrint, { once: true });
+    timer = setInterval(() => {
+        secondsLeft.value--;
+
+        if (secondsLeft.value <= 0) {
+            clearInterval(timer);
+            signOut();
+        }
+    }, 1000);
+});
+
+onBeforeUnmount(() => {
+    window.removeEventListener('afterprint', afterPrint);
+    clearInterval(timer);
+});
 </script>
 
 <template>
@@ -110,6 +144,16 @@ function signOut(): void {
             <UButton v-if="shared.auth" color="neutral" variant="outline" icon="i-solar-logout-2-bold-duotone" label="Sign out" @click="signOut" />
             <UButton icon="i-solar-printer-2-bold-duotone" label="Print" :loading="printing" data-print @click="print" />
         </PageHeader>
+        <UAlert
+            v-if="sign_out_after && shared.auth"
+            class="no-print mb-4 max-w-[560px]"
+            color="info"
+            variant="subtle"
+            icon="i-solar-logout-2-bold-duotone"
+            title="You will be signed out after the slip"
+            :description="`Print the shift report now. You are signed out when printing is done, or in ${secondsLeft} s.`"
+            data-test="auto-sign-out"
+        />
         <div class="no-print mb-4">
             <UAlert
                 class="max-w-[560px]"

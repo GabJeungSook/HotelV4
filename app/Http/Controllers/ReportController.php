@@ -12,15 +12,13 @@ use App\Enums\ShiftStatus;
 use App\Exceptions\PreviewNotExportable;
 use App\Http\Requests\ReportRequest;
 use App\Models\Branch;
-use App\Models\CashMovement;
 use App\Models\DayClosing;
-use App\Models\FolioLine;
-use App\Models\Payment;
 use App\Models\ShiftSession;
 use App\Models\User;
 use App\Queries\ReportQuery;
 use App\Queries\ReportScreenQuery;
 use App\Queries\ShiftCalendarQuery;
+use App\Services\BlindRule;
 use App\Services\CurrentBranch;
 use App\Services\ReportService;
 use App\Services\ZReportExport;
@@ -146,7 +144,7 @@ final class ReportController extends Controller
 
         return Inertia::render('Reports/Shift', [
             'report' => $report,
-            'ledger' => Inertia::optional(fn (): array => $queries->ledger([$session->id], (string) $request->query('figure', ''))),
+            'ledger' => Inertia::optional(fn (): array => $queries->ledger([$session->id], (string) $request->query('figure', ''), max(1, $request->integer('page', 1)))),
         ]);
     }
 
@@ -171,7 +169,7 @@ final class ReportController extends Controller
             'housekeeping' => $tab === 'housekeeping' ? $this->reports->housekeeping($session->branch_id, $session->business_date->toDateString(), $session) : null,
             'stocks' => $tab === 'stocks' ? $queries->stock($session) : null,
             'expenses' => $tab === 'expenses' ? $this->reports->zExpenses($session) : null,
-            'ledger' => Inertia::optional(fn (): array => $queries->ledger([$session->id], (string) $request->query('figure', ''))),
+            'ledger' => Inertia::optional(fn (): array => $queries->ledger([$session->id], (string) $request->query('figure', ''), max(1, $request->integer('page', 1)))),
         ]);
     }
 
@@ -235,11 +233,14 @@ final class ReportController extends Controller
 
         $column = (string) $request->query('column', '');
         $ids = collect([...$report['columns'], $report['total']])->firstWhere('key', $column)['shift_ids'] ?? [];
+        // The blind rule of 37/37b, on the drill too: a supervisor who recorded money on a shift
+        // that is still open does not see that shift's rows (QA 2026-12-01).
+        $ids = $this->drillableShiftIds($this->user($request), $ids);
 
         return Inertia::render('Reports/Daily', [
             'report' => $report,
             'can_close' => $this->canCloseDay($this->user($request)),
-            'ledger' => Inertia::optional(fn (): array => $queries->ledger($ids, (string) $request->query('figure', ''))),
+            'ledger' => Inertia::optional(fn (): array => $queries->ledger($ids, (string) $request->query('figure', ''), max(1, $request->integer('page', 1)))),
         ]);
     }
 
@@ -451,15 +452,29 @@ final class ReportController extends Controller
         return $shift;
     }
 
-    private static function recordedMoney(ShiftSession $shift, User $user): bool
+    /**
+     * The shift ids a drill may read: all of them, except for a supervisor, who loses the open
+     * shifts they recorded money on (shiftFor() refuses those to them).
+     *
+     * @param  list<int>  $ids
+     * @return list<int>
+     */
+    private function drillableShiftIds(User $user, array $ids): array
     {
-        foreach ([FolioLine::class, Payment::class, CashMovement::class] as $model) {
-            if ($model::query()->withoutGlobalScopes()->where('shift_session_id', $shift->id)->where('created_by', $user->id)->exists()) {
-                return true;
-            }
+        if ($user->role !== Role::Supervisor || $ids === []) {
+            return $ids;
         }
 
-        return false;
+        $hidden = ShiftSession::query()->withoutGlobalScopes()->whereIn('id', $ids)->where('status', '!=', ShiftStatus::Closed)->get()
+            ->filter(fn (ShiftSession $s): bool => self::recordedMoney($s, $user))
+            ->pluck('id')->all();
+
+        return array_values(array_diff($ids, $hidden));
+    }
+
+    private static function recordedMoney(ShiftSession $shift, User $user): bool
+    {
+        return BlindRule::recordedMoney($shift, $user);
     }
 
     /** @return array{0: Branch, 1: DayClosing|null} */

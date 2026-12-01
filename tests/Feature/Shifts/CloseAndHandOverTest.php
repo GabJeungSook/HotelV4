@@ -25,6 +25,7 @@ use App\Models\Approval;
 use App\Models\AuditLog;
 use App\Models\CashCount;
 use App\Models\CashCountDraft;
+use App\Models\CashCountRedo;
 use App\Models\FolioLine;
 use App\Models\Payment;
 use App\Models\ShiftForwardedStay;
@@ -121,7 +122,10 @@ it('reopens the count with a supervisor PIN so a typo can be re-entered', functi
 
     $close->reopenCount($this->jessa, $this->branch->id, Hotel::supervisor(), Hotel::PIN, Hotel::device());
 
-    expect(CashCount::query()->where('shift_session_id', $this->shift->id)->count())->toBe(0)
+    // Every count is kept (Gab, 2026-12-01): the first is marked redone, none is current.
+    expect(CashCount::query()->where('shift_session_id', $this->shift->id)->count())->toBe(1)
+        ->and(CashCount::query()->current()->where('shift_session_id', $this->shift->id)->exists())->toBeFalse()
+        ->and(CashCountRedo::query()->count())->toBe(1)
         ->and($this->shift->refresh()->expected_cash)->toBeNull()
         ->and($this->shift->counted_cash)->toBeNull()
         ->and(app(ShiftScreenQuery::class)->step($this->shift))->toBe(2)
@@ -130,7 +134,9 @@ it('reopens the count with a supervisor PIN so a typo can be re-entered', functi
 
     // The count can be entered again cleanly.
     $again = $close->count($this->jessa, $this->branch->id, ['coins' => 2000]);
-    expect($again->total_cash?->centavos())->toBe(2000);
+    expect($again->total_cash?->centavos())->toBe(2000)
+        ->and(CashCount::query()->where('shift_session_id', $this->shift->id)->orderBy('id')->pluck('total_cash')->map(fn ($m) => $m->centavos())->all())->toBe([900000, 2000])
+        ->and(CashCount::query()->current()->where('shift_session_id', $this->shift->id)->sole()->id)->toBe($again->id);
 });
 
 it('refuses to reopen the count before one exists, or on a wrong PIN', function (): void {
@@ -395,4 +401,21 @@ it('keeps every transaction of a shift that runs 40 minutes late on that shift',
         ->and($this->shift->refresh()->totals['guests']['checked_in'])->toBe(1)
         ->and($this->shift->totals['cash']['expenses'])->toBe(1000)
         ->and($b->period_name)->toBe('PM');
+});
+
+it('hands over to the period running now after a gap of days, so the new shift is not born stale', function (): void {
+    // The AM shift of 12 Nov is left open over a long weekend; it is closed on Sun 15 Nov at 7:00 PM.
+    $this->travelClock(3 * 24 * 60);
+    $next = Hotel::closeAndHandOver($this->mark);
+
+    expect([$next->period_name, $next->business_date->toDateString()])->toBe(['AM', '2026-11-15'])
+        ->and(app(CurrentShift::class)->isStale($next))->toBeFalse();
+});
+
+it('keeps the next period after a late handover that is still within it (TRD §4.6)', function (): void {
+    // AM of 12 Nov closed at 12:10 AM on 13 Nov: the PM shift of 12 Nov is still running.
+    $this->travelClock(5 * 60 + 10); // 7:00 PM → 12:10 AM
+    $next = Hotel::closeAndHandOver($this->mark);
+
+    expect([$next->period_name, $next->business_date->toDateString()])->toBe(['PM', '2026-11-12']);
 });

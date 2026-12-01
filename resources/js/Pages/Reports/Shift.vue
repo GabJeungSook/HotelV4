@@ -164,6 +164,6 @@ function print(): void {
             <UAlert v-if="r.log.error.value" class="no-print mt-4" color="error" variant="subtle" :description="r.log.error.value" />
         </div>
 
-        <LedgerSheet v-model:open="r.sheetOpen.value" :ledger="ledger ?? null" :label="r.sheetLabel.value" :loading="r.sheetLoading.value" />
+        <LedgerSheet v-model:open="r.sheetOpen.value" :ledger="ledger ?? null" :label="r.sheetLabel.value" :loading="r.sheetLoading.value" @page="r.drillPage" />
     </BackOfficeLayout>
 </template>

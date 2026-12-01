@@ -39,6 +39,8 @@ const props = defineProps<{
     grain: 'hour' | 'day' | 'month';
     branch: number | 'all';
     branches: { id: number; name: string }[];
+    /** A supervisor who took money on the open shift: figures stop at yesterday until it closes. */
+    blind?: boolean;
     totals?: {
         from: string;
         to: string;
@@ -178,6 +180,16 @@ const Layout = computed(() => (isOwner.value ? OwnerLayout : BackOfficeLayout));
 <template>
     <Head title="Stats" />
     <component :is="Layout" current="stats" title="Stats">
+        <UAlert
+            v-if="blind"
+            class="mb-4"
+            color="info"
+            variant="subtle"
+            icon="i-solar-eye-closed-bold-duotone"
+            title="Today shows after your shift closes"
+            description="You took money on the open shift, so your count stays blind. These figures stop at yesterday."
+            data-test="stats-blind"
+        />
         <div class="mb-4 flex flex-wrap items-center gap-3">
             <div class="inline-flex items-center gap-1" role="group" aria-label="Date range">
                 <UButton color="neutral" variant="ghost" icon="i-solar-alt-arrow-left-linear" aria-label="Earlier" @click="step(-1)" />

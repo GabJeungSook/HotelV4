@@ -39,7 +39,7 @@ final class SummaryController extends Controller
         $today = CarbonImmutable::parse($clock->localDate());
 
         [$from, $to] = match ($range) {
-            'month' => [$date->startOfMonth(), $date->endOfMonth()->startOfDay()],
+            'month' => [$date->startOfMonth(), $date->endOfMonth()->startOfDay()->min($today)], // not days still to come (occupancy)
             'year' => [$date->startOfYear(), $date->endOfYear()->startOfDay()->min($today)],
             'all' => [$this->firstMonth($ids, $today), $today],
             default => [$date->subDays(6), $date],

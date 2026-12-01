@@ -19,6 +19,6 @@ Route::middleware('auth')->group(function (): void {
     Route::put('/password/change', [PasswordController::class, 'update'])->name('password.update');
     Route::get('/pin/setup', [PinController::class, 'edit'])->name('pin.edit');
     Route::put('/pin/setup', [PinController::class, 'update'])->name('pin.update');
-    Route::post('/pin/unlock', [PinController::class, 'unlock'])->name('pin.unlock');
-    Route::post('/switch-user', [AuthController::class, 'switch'])->middleware(['pin.set', 'role:frontdesk,supervisor'])->name('switch');
+    Route::post('/pin/unlock', [PinController::class, 'unlock'])->middleware('throttle:pin-unlock')->name('pin.unlock');
+    Route::post('/switch-user', [AuthController::class, 'switch'])->middleware(['throttle:switch-user', 'pin.set', 'role:frontdesk,supervisor'])->name('switch');
 });

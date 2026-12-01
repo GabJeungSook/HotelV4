@@ -88,6 +88,6 @@ async function release(hold: KioskHold): Promise<void> {
                 <p v-else class="mt-1 text-xs text-muted">{{ h.guest }} · released automatically, room is back on sale</p>
             </article>
         </div>
-        <p v-if="live.length" class="mt-4 text-xs text-muted">A scanned hold code in the board search opens the hold too.</p>
+        <p v-if="live.length" class="mt-4 text-xs text-muted">A scan of the guest's QR opens their hold from any front desk screen.</p>
     </div>
 </template>

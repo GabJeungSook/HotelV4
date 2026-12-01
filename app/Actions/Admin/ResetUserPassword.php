@@ -29,6 +29,9 @@ final class ResetUserPassword
             $password = SaveUser::temporaryPassword();
 
             $user->forceFill(['password' => $password, 'must_change_password' => true, 'failed_logins' => 0, 'locked_until' => null])->save();
+            // A new password signs the person's phone or kiosk out of the mobile app too (a lost
+            // device would otherwise keep working on its old token).
+            $user->tokens()->delete();
             $this->audit->record($by, $branchId, 'user.password_reset', 'user', $user->id, null, ['temporary' => true]);
 
             return $password;

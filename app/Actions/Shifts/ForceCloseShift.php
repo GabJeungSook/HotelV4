@@ -50,7 +50,7 @@ final class ForceCloseShift
                 'Shift left open', "Force close · {$label}",
             );
 
-            $count = CashCount::query()->where('shift_session_id', $shift->id)->first();
+            $count = CashCount::query()->current()->where('shift_session_id', $shift->id)->first();
 
             if ($count === null) {
                 $normalized = CashPieces::normalize($pieces);

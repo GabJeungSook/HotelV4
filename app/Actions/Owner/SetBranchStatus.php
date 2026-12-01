@@ -6,12 +6,15 @@ namespace App\Actions\Owner;
 
 use App\Enums\BranchStatus;
 use App\Enums\Role;
+use App\Enums\ShiftStatus;
 use App\Exceptions\ActionRefused;
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\ShiftSession;
 use App\Models\User;
 use App\Support\Clock;
 use App\Support\Transaction;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Deactivate a branch, or set an inactive one back to active (screen 55, APP_FLOW §5.6, TRD §4.9
@@ -49,7 +52,20 @@ final class SetBranchStatus
                     : "{$branch->name} cannot go from {$from->label()} to {$to->label()}.");
             }
 
+            // Fully stopped (Gab, 2026-12-01): close the shift first, so no money is left mid-shift.
+            if ($to === BranchStatus::Inactive && ShiftSession::query()->withoutGlobalScopes()
+                ->where('branch_id', $branch->id)->whereIn('status', [ShiftStatus::Open, ShiftStatus::Closing])->exists()) {
+                throw ActionRefused::because("A shift is still open at {$branch->name}. Close and hand over the shift there first, then switch the branch off.");
+            }
+
             $branch->update(['status' => $to]);
+
+            // Its phones and kiosks are signed out; web sessions are stopped by EnsureRole.
+            if ($to === BranchStatus::Inactive) {
+                PersonalAccessToken::query()->where('tokenable_type', (new User)->getMorphClass())
+                    ->whereIn('tokenable_id', User::query()->where('branch_id', $branch->id)->select('id'))
+                    ->delete();
+            }
 
             AuditLog::query()->create([
                 'branch_id' => $branch->id,

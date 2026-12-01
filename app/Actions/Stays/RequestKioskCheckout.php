@@ -12,6 +12,7 @@ use App\Models\Stay;
 use App\Models\User;
 use App\Support\Clock;
 use App\Support\Transaction;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * A guest asks to check out at the lobby kiosk (reference: HotelV2). They give their room number
@@ -77,6 +78,15 @@ final class RequestKioskCheckout
         $code = mb_strtoupper(trim($code));
         $roomNumber = trim($roomNumber);
 
+        // Wrong room + code tries are limited per branch kiosk (Gab, 2026-12-01), so codes cannot
+        // be guessed from the lobby.
+        $limiter = 'kiosk-checkout:'.$branchId;
+        $tries = (int) config('hotel.kiosk.checkout_tries_per_minute', 5);
+
+        if (RateLimiter::tooManyAttempts($limiter, $tries)) {
+            throw ActionRefused::because('Too many tries just now. Please wait a minute, or see the front desk.');
+        }
+
         $query = Stay::query()->withoutGlobalScopes()
             ->where('branch_id', $branchId)
             ->where('code', $code)
@@ -90,6 +100,8 @@ final class RequestKioskCheckout
         $room = $stay === null || $stay->room_id === null ? null : Room::query()->withoutGlobalScopes()->find($stay->room_id);
 
         if ($stay === null || $room === null || $room->number !== $roomNumber) {
+            RateLimiter::hit($limiter, 60);
+
             throw ActionRefused::because('We could not find a stay for that room and code. Check your check-in slip, or see the front desk.');
         }
 

@@ -54,7 +54,7 @@ Homi is a hotel management system for small Philippine hotels, inns and pension 
 composer install && npm ci          # install
 cp .env.example .env && php artisan key:generate
 php artisan migrate:fresh --seed    # rebuild the database with sample data
-composer run dev                    # serve + queue + vite
+composer run dev                    # serve + queue + vite + scheduler (hold expiry, summaries)
 php artisan test                    # Pest (needs the hotelv4_test MySQL database)
 npm run test                        # Vitest
 ./vendor/bin/pint --test            # code style check

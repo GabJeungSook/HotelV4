@@ -25,6 +25,7 @@ use App\Support\Clock;
 use App\Support\DuplicateKey;
 use App\Support\Transaction;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * "Hold my room" at the kiosk (29 → 30, APP_FLOW §4.18 steps 5–7, SYSTEM_DESIGN §6.5).
@@ -74,6 +75,17 @@ final class HoldRoom
             throw ActionRefused::because('Enter all 11 digits, or leave it blank.');
         }
 
+        // A kiosk takes a few holds a minute at most (Gab, 2026-12-01); a retry of the same hold
+        // (same idempotency key) was answered above and does not count.
+        $key = 'kiosk-hold:'.$kiosk->id;
+        $perMinute = (int) config('hotel.kiosk.holds_per_minute', 3);
+
+        if (RateLimiter::tooManyAttempts($key, $perMinute)) {
+            throw ActionRefused::because('Too many holds from this kiosk just now. Please wait a minute, or see the front desk.');
+        }
+
+        RateLimiter::hit($key, 60);
+
         try {
             return $this->transaction->run(fn (): Stay => $this->hold((int) $kiosk->branch_id, $roomTypeId, $kind, $quantity, $name, $mobile, $idempotencyKey, $selectedDiscountId));
         } catch (QueryException $e) {
@@ -92,6 +104,15 @@ final class HoldRoom
 
         if (! $branch->kiosk_enabled || ! $kindEnabled) {
             throw ActionRefused::because('The kiosk is not taking holds. Please check in at the front desk.');
+        }
+
+        // At most a few rooms held from the kiosk at once (Gab, 2026-12-01). A soft cap: read
+        // without a branch lock (the branch comes last in the lock order), so a race may pass one.
+        $open = Stay::query()->withoutGlobalScopes()->where('branch_id', $branchId)->where('state', StayState::Held)
+            ->where('hold_expires_at', '>', $this->clock->now())->count();
+
+        if ($open >= (int) config('hotel.kiosk.max_open_holds', 5)) {
+            throw ActionRefused::because('Several rooms are already on hold for guests at the desk. Please see the front desk.');
         }
 
         $type = RoomType::query()->withoutGlobalScopes()->where('branch_id', $branchId)->where('is_active', true)->findOrFail($roomTypeId);

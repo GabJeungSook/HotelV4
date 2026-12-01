@@ -17,6 +17,7 @@ use App\Services\KioskOffer;
 use App\Services\Pricing\RateCard;
 use App\Services\RoomRotation;
 use App\Support\Clock;
+use App\Support\GuestName;
 use Carbon\CarbonImmutable;
 
 /**
@@ -80,7 +81,7 @@ final class KioskScreenQuery
         return [
             'code' => $stay->code,
             'room' => $room?->number,
-            'guest_name' => $stay->guest_name,
+            'guest_name' => GuestName::mask($stay->guest_name), // the lobby screen never shows a full name
             'checked_in_at' => $stay->checked_in_at?->toIso8601String(),
             'expected_checkout_at' => $stay->expected_checkout_at?->toIso8601String(),
             'lines' => $lines,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Admin;
 
+use App\Enums\CleaningStatus;
 use App\Enums\ExtensionRule;
 use App\Enums\PaymentMethod;
 use App\Enums\StayKind;
@@ -11,6 +12,7 @@ use App\Enums\StayState;
 use App\Enums\VatMode;
 use App\Exceptions\ActionRefused;
 use App\Models\Branch;
+use App\Models\CleaningTask;
 use App\Models\Rate;
 use App\Models\Stay;
 use App\Models\User;
@@ -47,7 +49,7 @@ final class UpdateBranchSettings
             'pos_enabled', 'housekeeping_enabled', 'cleaning_deadline_minutes', 'cleaning_target_minutes', 'cleaning_urgent_minutes',
         ],
         'vat' => ['vat_enabled', 'vat_mode', 'vat_rate_percent', 'vat_amount', 'tin', 'registered_name'],
-        'printing' => ['name', 'slip_header', 'address', 'house_rules'],
+        'printing' => ['name', 'slip_header', 'address', 'house_rules', 'auto_print_slips'],
     ];
 
     private const MONEY = ['extension_per_hour_amount', 'deposit_amount', 'lost_key_amount', 'lost_remote_amount', 'vat_amount'];
@@ -82,6 +84,18 @@ final class UpdateBranchSettings
 
             $merged = [...array_map(self::plain(...), $branch->only($allowed)), ...$after];
             $this->refuse($merged);
+
+            // With housekeeping off nothing can move a room out of uncleaned or cleaning (the
+            // roomboy screens are switched off with it), so those rooms would never be sold again
+            // (QA 2026-12-01). Finish or reset them first.
+            if ($branch->housekeeping_enabled && array_key_exists('housekeeping_enabled', $after) && ! (bool) $after['housekeeping_enabled']) {
+                $open = CleaningTask::query()->withoutGlobalScopes()->where('branch_id', $branchId)
+                    ->whereIn('status', [CleaningStatus::Queued, CleaningStatus::InProgress])->count();
+
+                if ($open > 0) {
+                    throw ActionRefused::because("{$open} ".($open === 1 ? 'room is' : 'rooms are').' still waiting to be cleaned or being cleaned. Finish or reset those cleans first, then switch housekeeping off.');
+                }
+            }
 
             if (array_key_exists('hourly_blocks', $after)) {
                 $oldBlocks = is_array($before['hourly_blocks'] ?? null) ? $before['hourly_blocks'] : [];

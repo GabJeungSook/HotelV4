@@ -6,6 +6,7 @@ import { computed, ref } from 'vue';
 import EmptyState from '@/Components/EmptyState.vue';
 import type { BoardRoom } from '@/Components/RoomRow.vue';
 import RoomTable, { type BoardFloor, type RoomFilter } from '@/Components/RoomTable.vue';
+import ScanHoldDialog from '@/Components/ScanHoldDialog.vue';
 import { usePolling } from '@/Composables/usePolling';
 import { useShared } from '@/Composables/useShared';
 import { formatDateTime } from '@/Composables/useDateTime';
@@ -57,6 +58,7 @@ usePolling(['checkoutRequests'], props.holdsPoll);
 
 // Kiosk order (which rooms the kiosk will give next, and what is about to free up).
 const kioskPanel = ref(false);
+const scanning = ref(false);
 usePolling(['kioskOrder'], props.poll);
 
 /** "46 rooms on 2 floors" (mockup v6); the times tick live, so no "updates every N s" line. */
@@ -143,10 +145,11 @@ function open(room: BoardRoom): void {
                     </div>
 
                     <div class="mb-3 flex flex-wrap items-center gap-2">
-                        <UInput v-model="q" icon="i-solar-magnifer-linear" placeholder="Room or guest" class="w-52" aria-label="Search rooms and guests" />
+                        <UInput v-model="q" icon="i-solar-magnifer-linear" placeholder="Room, guest or hold code" class="w-60" aria-label="Search rooms and guests" />
                         <USelect v-model="floor" :items="floorItems" class="w-36" aria-label="Floor" @update:model-value="visit" />
                         <USelect v-model="sort" :items="sortItems" class="w-56" aria-label="Sort" />
                         <span class="flex-1" />
+                        <UButton v-if="kiosk" color="neutral" variant="outline" icon="i-solar-qr-code-linear" label="Scan QR" data-test="scan-qr" @click="scanning = true" />
                         <UButton v-if="kiosk" color="neutral" variant="outline" icon="i-solar-monitor-bold-duotone" label="Kiosk order" @click="kioskPanel = true" />
                         <UButton icon="i-solar-add-square-linear" label="Walk-in check-in" @click="tab = 'vacant'" />
                     </div>
@@ -171,7 +174,10 @@ function open(room: BoardRoom): void {
                             <UIcon name="i-solar-monitor-bold-duotone" class="size-5 text-primary" />
                             <h2 class="text-sm font-semibold text-highlighted">Kiosk holds</h2>
                         </div>
-                        <span class="rounded-label bg-primary-50 px-1.5 text-xs text-primary-ink tabular">{{ liveHolds }}</span>
+                        <div class="flex items-center gap-2">
+                            <UButton size="xs" color="neutral" variant="outline" icon="i-solar-qr-code-linear" label="Scan" aria-label="Scan the guest's QR" @click="scanning = true" />
+                            <span class="rounded-label bg-primary-50 px-1.5 text-xs text-primary-ink tabular">{{ liveHolds }}</span>
+                        </div>
                     </div>
                     <div class="max-h-[calc(100vh-11rem)] overflow-y-auto p-4">
                         <KioskHolds :holds="holds" />
@@ -237,5 +243,6 @@ function open(room: BoardRoom): void {
                 </Deferred>
             </template>
         </USlideover>
+        <ScanHoldDialog v-model:open="scanning" />
     </FrontDeskLayout>
 </template>

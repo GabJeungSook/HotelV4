@@ -127,13 +127,31 @@ final class PinGuard
 
         $lastSuccess = PinAttempt::query()->where('device_key', $deviceKey)->where('succeeded', true)->max('id');
 
-        return PinAttempt::query()
+        $onComputer = PinAttempt::query()
             ->where('device_key', $deviceKey)
             ->where('context', $context)
             ->where('succeeded', false)
             ->when($lastSuccess !== null, fn ($q) => $q->where('id', '>', $lastSuccess))
             ->when($since !== null, fn ($q) => $q->where('created_at', '>=', $since))
             ->count();
+
+        if ($context !== PinContext::SwitchUser) {
+            return $onComputer;
+        }
+
+        // The computer key is a browser cookie: clearing it must not reset the count. Wrong
+        // switch-user PINs for this person in the last minutes, on any computer, count too
+        // (QA 2026-12-01), since their last correct PIN.
+        $lastOwnSuccess = PinAttempt::query()->where('user_id', $user->id)->where('succeeded', true)->max('id');
+        $forPerson = PinAttempt::query()
+            ->where('user_id', $user->id)
+            ->where('context', PinContext::SwitchUser)
+            ->where('succeeded', false)
+            ->where('created_at', '>=', $this->clock->now()->subMinutes($this->approverLockMinutes()))
+            ->when($lastOwnSuccess !== null, fn ($q) => $q->where('id', '>', $lastOwnSuccess))
+            ->count();
+
+        return max($onComputer, $forPerson);
     }
 
     private function wrongApprovals(User $approver): int

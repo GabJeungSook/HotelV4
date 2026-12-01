@@ -68,6 +68,20 @@ it('counts down the switch-user tries and asks for the full sign-in after the th
         ->and(PinAttempt::query()->where('succeeded', false)->count())->toBe(3);
 });
 
+it('keeps counting wrong switch-user PINs for a person when the computer key changes (QA 2026-12-01)', function (): void {
+    $tries = [];
+
+    foreach (range(1, 3) as $ignored) {
+        try {
+            app(VerifyPin::class)->handle(Hotel::user('rhea.bautista'), '0000', Hotel::device()); // a fresh key each time
+        } catch (PinInvalid $e) {
+            $tries[] = [$e->triesLeft, $e->mustSignIn];
+        }
+    }
+
+    expect($tries)->toBe([[2, false], [1, false], [0, true]]);
+});
+
 it('locks the computer after ten wrong PINs in a row and a supervisor unlocks it with their password', function (): void {
     $other = Hotel::device();
 

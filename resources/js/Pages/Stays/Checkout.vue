@@ -2,7 +2,9 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
+import ApprovalPin, { type Approver } from '@/Components/ApprovalPin.vue';
 import type { PaymentMethodOption, PaymentValue } from '@/Components/PaymentFields.vue';
+import { formatMoney } from '@/Composables/useMoney';
 import StepBar from '@/Components/StepBar.vue';
 import { useShared } from '@/Composables/useShared';
 import FrontDeskLayout from '@/Layouts/FrontDeskLayout.vue';
@@ -23,12 +25,16 @@ const props = defineProps<{
         damage_products?: { id: number; name: string; price: number; stock: number | null }[];
         settle?: Settlement;
         methods?: PaymentMethodOption[];
+        approvers?: Approver[];
     };
     /** Kiosk checkout: when on, the guest must have requested before the desk can settle. */
     gate: { enabled: boolean; requested: boolean };
 }>();
 
-const { flash } = useShared();
+const { flash, props: shared } = useShared();
+// On a stale shift the guest can still leave (Gab, 2026-12-01); say so plainly, since the bar at
+// the top says payments are stopped.
+const stale = computed(() => shared.value.shift?.stale === true);
 const starting = ref(false);
 // With kiosk checkout on, settling is gated until a request exists (from the kiosk, or started here).
 const needsRequest = computed(() => props.gate.enabled && !props.gate.requested && !props.screen.done);
@@ -51,7 +57,12 @@ const answered = computed(() => key.value !== null && remote.value !== null);
 const depositAnswered = computed(() => !settle.value || settle.value.return <= 0 || claimed.value !== null);
 const covered = computed(() => !settle.value || settle.value.balance <= 0 || pay.value.amount >= settle.value.balance);
 const canCheckOut = computed(() => !loading.value && depositAnswered.value && covered.value);
-const error = computed(() => flash.value.error?.message);
+// A GCash/card deposit handed back in cash needs a supervisor PIN (Gab, 2026-12-01).
+const needsPin = computed(() => (claimed.value ?? true) && (settle.value?.return ?? 0) > 0 && (settle.value?.noncash_refund ?? 0) > 0);
+const approving = ref(false);
+const attempt = ref(0);
+const pinError = ref<string | undefined>();
+const error = computed(() => (approving.value ? undefined : flash.value.error?.message));
 
 function next(): void {
     loading.value = true;
@@ -66,7 +77,18 @@ function next(): void {
     });
 }
 
-function checkOut(): void {
+function submit(): void {
+    if (needsPin.value) {
+        pinError.value = undefined;
+        approving.value = true;
+
+        return;
+    }
+
+    checkOut();
+}
+
+function checkOut(approval: { approver_id: number; pin: string } | null = null): void {
     const balance = settle.value?.balance ?? 0;
 
     form.transform(() => ({
@@ -75,7 +97,27 @@ function checkOut(): void {
         damages: damages.value,
         deposit_claimed: claimed.value ?? true,
         ...(balance > 0 ? { method: pay.value.method, amount: pay.value.amount, reference_no: pay.value.reference_no.trim() || null } : {}),
-    })).post(route('stays.checkout.store', props.screen.stay.id), { preserveScroll: true, replace: true });
+        ...(approval ?? {}),
+    })).post(route('stays.checkout.store', props.screen.stay.id), {
+        preserveScroll: true,
+        replace: true,
+        onSuccess: (page) => {
+            if (!approval) {
+                return;
+            }
+
+            const e = (page.flash as { error?: { code: string; message: string } } | undefined)?.error;
+
+            if (!e) {
+                approving.value = false;
+
+                return;
+            }
+
+            pinError.value = e.code === 'pin_invalid' ? 'PIN not recognised' : e.message;
+            attempt.value++;
+        },
+    });
 }
 </script>
 
@@ -83,6 +125,16 @@ function checkOut(): void {
     <FrontDeskLayout current="board" :title="`Check out — Room ${screen.stay.room ?? ''} · ${screen.stay.guest_name}`">
         <StepBar class="no-print mb-4" :steps="['Items returned', 'Settle', 'Done']" :current="current" />
         <UAlert v-if="error && current !== 3" class="mb-4" color="error" variant="subtle" icon="i-solar-danger-triangle-bold-duotone" :description="error" />
+        <UAlert
+            v-if="stale"
+            class="mb-4"
+            color="warning"
+            variant="subtle"
+            icon="i-solar-clock-circle-bold-duotone"
+            title="The shift is past its end"
+            description="You can still check this guest out and take what they owe. Close the shift as soon as they leave."
+            data-test="stale-checkout"
+        />
 
         <template v-if="screen.done">
             <Done :stay-id="screen.stay.id" :room="screen.stay.room" :guest="screen.stay.guest_name" :code="screen.stay.code" :done="screen.done" />
@@ -112,12 +164,22 @@ function checkOut(): void {
                 <UButton label="Next: settle" :disabled="!answered" :loading="loading" type="submit" />
             </div>
         </form>
-        <form v-else-if="settle" @submit.prevent="canCheckOut && checkOut()">
+        <form v-else-if="settle" @submit.prevent="canCheckOut && submit()">
             <Settle v-model:payment="pay" v-model:claimed="claimed" :settle="settle" :methods="screen.methods ?? []" :loading="loading" />
             <div class="mt-4 flex justify-end gap-2">
                 <UButton color="neutral" variant="ghost" label="Back" @click="step = 1" />
-                <UButton label="Check out guest" :disabled="!canCheckOut" :loading="form.processing" type="submit" />
+                <UButton :label="needsPin ? 'Check out guest — needs approval' : 'Check out guest'" :icon="needsPin ? 'i-solar-lock-bold-duotone' : undefined" :disabled="!canCheckOut" :loading="form.processing" type="submit" />
             </div>
         </form>
+        <ApprovalPin
+            v-model:open="approving"
+            :summary="`Hand back ${formatMoney(settle?.noncash_refund ?? 0)} in cash for a deposit paid by GCash or card`"
+            :approvers="screen.approvers ?? []"
+            :error="pinError"
+            :locked="shared.pinLocked"
+            :processing="form.processing"
+            :attempt="attempt"
+            @approve="checkOut"
+        />
     </FrontDeskLayout>
 </template>

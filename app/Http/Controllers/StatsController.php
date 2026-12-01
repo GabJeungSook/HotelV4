@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Enums\Role;
 use App\Models\Branch;
 use App\Models\User;
+use App\Services\BlindRule;
 use App\Services\CurrentBranch;
 use App\Services\StatsService;
 use App\Services\ZReportExport;
@@ -46,6 +47,15 @@ final class StatsController extends Controller
         $today = $todayOf === null ? $clock->localDate() : $days->currentDate($todayOf);
         [$from, $to] = self::range($request, $today);
 
+        // A supervisor who took money on the open shift sees figures up to yesterday only, until
+        // that shift closes (rule 9, the same rule as reports; Gab, 2026-12-01).
+        $blind = $user->role !== Role::Owner && app(BlindRule::class)->hidesLiveMoney($user, (int) $user->branch_id);
+
+        if ($blind && $to >= $today) {
+            $to = CarbonImmutable::parse($today)->subDay()->toDateString();
+            $from = min($from, $to);
+        }
+
         if ($request->query('export') === 'csv') {
             return $export->table(self::tables($stats, $ids, $from, $to), $user, $ids[0] ?? (int) $user->branch_id, null, "stats-{$from}-{$to}.csv");
         }
@@ -55,6 +65,7 @@ final class StatsController extends Controller
             'to' => $to,
             'today' => $today,
             'grain' => StatsService::grain($from, $to),
+            'blind' => $blind,
             'branch' => $branchProp,
             'branches' => $all->map(fn (Branch $b): array => ['id' => $b->id, 'name' => $b->name])->values()->all(),
             'totals' => Inertia::defer(fn (): array => $stats->totals($ids, $from, $to), 'cards'),

@@ -9,6 +9,7 @@ use App\Enums\ApprovalAction;
 use App\Enums\ShiftStatus;
 use App\Exceptions\ActionRefused;
 use App\Exceptions\ShiftAlreadyOpen;
+use App\Models\DayClosing;
 use App\Models\ShiftDefinition;
 use App\Models\ShiftHandover;
 use App\Models\ShiftMember;
@@ -67,6 +68,17 @@ final class OpenShift
                 : ShiftDefinition::query()->withoutGlobalScopes()->where('branch_id', $branchId)->where('is_active', true)->findOrFail($definitionId);
             $date = $businessDate ?? $proposedDate;
             $changed = $definition->id !== $proposed->id || $date !== $proposedDate;
+
+            // Even with a PIN: a closed day's paper is final, and shifts run forward in time. A shift
+            // opened on a closed date, or before the last closed shift, would change a closed
+            // day's figures and break the Z order (QA 2026-12-01).
+            if (DayClosing::query()->withoutGlobalScopes()->where('branch_id', $branchId)->whereDate('business_date', $date)->exists()) {
+                throw ActionRefused::because('That business day is already closed. Pick a later date.');
+            }
+
+            if ($last !== null && $date < $last->business_date->toDateString()) {
+                throw ActionRefused::because('That date is before the last closed shift. Pick a later date.');
+            }
 
             if ($changed && $last !== null && ($approver === null || $approverPin === null || $deviceKey === null)) {
                 throw ActionRefused::because('Changing the proposed shift needs a supervisor PIN.');

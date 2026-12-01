@@ -381,7 +381,7 @@ Screens 30 → 5 → 7 → 8 · Actions `HoldRoom`, `ConfirmKioskHold` · [DATAB
 
 1. The kiosk creates the hold (flow 4.18): a `stays` row with `state = held`, `source = kiosk`, `hold_expires_at`, `quoted_amount`.
 2. The board's holds sheet (5) reads `StayQuery::kioskHolds` every 5 seconds and shows the guest, room, stay, time left and amount to collect.
-3. The front desk presses "Take payment", or scans the guest's QR code; screen 7 opens with room, hours and discount fixed.
+3. The front desk presses "Take payment", or scans the guest's QR code with a USB scanner on any front desk screen (`GET /holds/scan`; no box to click first), or presses **Scan QR** on the board or the holds rail (a window that shows the scanner is ready and takes the code typed by hand), or types the code into the board search; screen 7 opens with room, hours and discount fixed. A code already checked in opens its folio; an unknown code stays on the screen with a toast ("No kiosk booking here has the code …").
 4. The front desk types the cash received (or picks another accepted method).
 5. On Save: locks the open shift, the room and the stay. Refuses with `HoldExpired` ("This hold has expired") unless `state = held` and `hold_expires_at` is in the future.
 6. Writes `stays.state = checked_in`, `checked_in_at` = now, `expected_checkout_at` recomputed from now, `checkin_shift_id`, `checked_in_by`, `cycle_hours_used`.

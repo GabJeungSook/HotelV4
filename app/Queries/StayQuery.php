@@ -7,6 +7,7 @@ namespace App\Queries;
 use App\Enums\DepositType;
 use App\Enums\LineKind;
 use App\Enums\PaymentKind;
+use App\Enums\PaymentMethod;
 use App\Enums\StayState;
 use App\Models\FolioLine;
 use App\Models\Payment;
@@ -44,6 +45,23 @@ final class StayQuery
             ->value('held');
 
         return Money::ofCentavos((int) $held);
+    }
+
+    /**
+     * How much of the deposits a stay paid came in by GCash or card (Gab, 2026-12-01): handing
+     * that back in cash needs a supervisor PIN. Capped by what is still held.
+     */
+    public function nonCashDepositHeld(int $stayId): Money
+    {
+        $paid = (int) DB::table('payments')
+            ->where('stay_id', $stayId)
+            ->where('kind', PaymentKind::DepositIn->value)
+            ->whereIn('method', [PaymentMethod::Gcash->value, PaymentMethod::Card->value])
+            ->sum('amount');
+
+        $held = $this->depositHeld($stayId, DepositType::Key)->plus($this->depositHeld($stayId, DepositType::Guest));
+
+        return Money::ofCentavos(max(0, $paid))->min($held);
     }
 
     /**

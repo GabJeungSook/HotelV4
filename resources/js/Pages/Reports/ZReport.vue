@@ -262,7 +262,7 @@ function print(): void {
                                 <td class="r num" :class="p.penalty ? '!text-bad font-semibold' : 'text-muted'">{{ p.penalty ? formatMoney(p.penalty) : '—' }}</td>
                             </tr>
                         </tbody>
-                        <tfoot v-if="housekeeping.people.length > 1 && housekeeping.total.penalty">
+                        <tfoot v-if="housekeeping.total.penalty">
                             <tr>
                                 <td colspan="5">Penalties this shift</td>
                                 <td class="r num !text-bad">{{ formatMoney(housekeeping.total.penalty) }}</td>
@@ -322,7 +322,7 @@ function print(): void {
             </div>
         </div>
 
-        <LedgerSheet v-model:open="r.sheetOpen.value" :ledger="ledger ?? null" :label="r.sheetLabel.value" :loading="r.sheetLoading.value" />
+        <LedgerSheet v-model:open="r.sheetOpen.value" :ledger="ledger ?? null" :label="r.sheetLabel.value" :loading="r.sheetLoading.value" @page="r.drillPage" />
     </BackOfficeLayout>
 </template>
 

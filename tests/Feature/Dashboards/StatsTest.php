@@ -108,3 +108,19 @@ it('shows the owner summary for all branches from the closed shifts', function (
 
     $this->actingAs(Hotel::user('ramil.ortega'))->get('/owner/summary')->assertForbidden();
 });
+
+it('draws the hour chart over the business day, so a sale after midnight stays on its day (QA 2026-12-01)', function (): void {
+    $branch = Hotel::branch()->id;
+    // The business day of 10 Nov starts at 8:00 AM; a sale at 3:00 AM on 11 Nov still belongs to it.
+    DB::table('hourly_sales_summaries')->insert([
+        ['branch_id' => $branch, 'business_date' => '2026-11-10', 'local_date' => '2026-11-10', 'hour' => 9, 'net_sales_amount' => 100000, 'checkins' => 1],
+        ['branch_id' => $branch, 'business_date' => '2026-11-10', 'local_date' => '2026-11-11', 'hour' => 3, 'net_sales_amount' => 50000, 'checkins' => 1],
+    ]);
+
+    $points = app(StatsService::class)->series([$branch], '2026-11-10', '2026-11-10')['points'];
+
+    expect($points)->toHaveCount(24)
+        ->and($points[0]['key'])->toBe('2026-11-10T08:00')
+        ->and(array_sum(array_column($points, 'sales')))->toBe(150000)
+        ->and(collect($points)->firstWhere('key', '2026-11-11T03:00')['sales'] ?? null)->toBe(50000);
+});

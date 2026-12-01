@@ -36,7 +36,7 @@ class Branch extends Model
         'max_frontdesks_per_shift', 'shift_overdue_warn_minutes',
         'kiosk_enabled', 'kiosk_hold_minutes', 'kiosk_checkout_enabled', 'reservations_enabled', 'reservation_release_minutes', 'event_hall_enabled',
         'pos_enabled', 'housekeeping_enabled', 'cleaning_deadline_minutes', 'cleaning_target_minutes', 'cleaning_urgent_minutes',
-        'house_rules', 'next_stay_number', 'next_pos_number', 'next_z_number', 'next_day_z_number',
+        'house_rules', 'auto_print_slips', 'next_stay_number', 'next_pos_number', 'next_z_number', 'next_day_z_number',
         'shift_stale_block_minutes', 'vat_enabled', 'vat_rate_percent', 'vat_mode', 'vat_amount', 'tin', 'registered_name', 'welcome_enabled',
     ];
 
@@ -53,6 +53,7 @@ class Branch extends Model
             'floor_room_rates_enabled' => 'boolean',
             'deposit_enabled' => 'boolean',
             'denomination_count_enabled' => 'boolean',
+            'auto_print_slips' => 'boolean',
             'kiosk_enabled' => 'boolean',
             'kiosk_checkout_enabled' => 'boolean',
             'reservations_enabled' => 'boolean',

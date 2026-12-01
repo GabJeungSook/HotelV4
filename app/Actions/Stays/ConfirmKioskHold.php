@@ -20,6 +20,7 @@ use App\Services\CurrentShift;
 use App\Services\HoldExpiry;
 use App\Services\Pricing\DiscountTerms;
 use App\Services\Pricing\RateCard;
+use App\Services\Pricing\StayQuote;
 use App\Services\PricingService;
 use App\Support\Clock;
 use App\Support\DuplicateKey;
@@ -85,6 +86,13 @@ final class ConfirmKioskHold
     {
         // Lock order: shift → room → stay (DATABASE_SCHEMA §8).
         $shift = $this->currentShift->forPayment($stay->branch_id);
+
+        // A double-tapped submit waits here on the shift lock while the first one commits; look
+        // again, so it returns the first result instead of failing on the room it just took.
+        if (($again = $this->checkIn->replay($idempotencyKey)) !== null) {
+            return $again;
+        }
+
         $room = Room::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($stay->room_id);
         $locked = Stay::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($stay->id);
         $now = $this->clock->now();
@@ -109,6 +117,18 @@ final class ConfirmKioskHold
             $discount === null ? null : DiscountTerms::of($discount),
             roomId: $room->id, floorId: $room->floor_id,
         );
+
+        // The guest pays what the kiosk showed them (Gab, 2026-12-01): a rate changed since the
+        // hold applies to new holds only. Today's quote still sets the check-out and the cycle;
+        // the room line is adjusted so room − discount equals the held price.
+        $held = $locked->quoted_amount;
+        if ($held !== null && ! $held->equals($quote->netRoomAmount())) {
+            $quote = new StayQuote(
+                $quote->kind, $quote->quantity, $quote->rateId, $quote->description,
+                $held->plus($quote->discountAmount), $quote->discountAmount, $quote->depositAmount,
+                $quote->expectedCheckoutAt, $quote->cycleHoursUsed,
+            );
+        }
 
         $this->checkIn->assertTendered($quote, $locked, $method, $tendered);
         $this->checkIn->assertAccepted($locked->branch_id, $method, $referenceNo);

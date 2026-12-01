@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Actions\Auth\SignIn;
 use App\Actions\Owner\CreateBranch;
+use App\Actions\Owner\SetBranchStatus;
 use App\Actions\Shifts\OpenShift;
 use App\Enums\BranchStatus;
 use App\Enums\Role;
 use App\Enums\StayState;
+use App\Exceptions\ActionRefused;
+use App\Exceptions\SignInRefused;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\ShiftSession;
@@ -106,15 +110,16 @@ it('opens an inactive branch so its history stays readable', function (): void {
 });
 
 it('deactivates an active branch and sets it back to active, with audit logs', function (): void {
-    $this->actingAs($this->owner)->patch("/owner/branches/{$this->gensan->id}", ['status' => 'inactive'])->assertRedirect('/owner/branches');
-    expect($this->gensan->refresh()->status)->toBe(BranchStatus::Inactive)
+    $this->koronadal->update(['status' => BranchStatus::Active]); // no shift open there
+    $this->actingAs($this->owner)->patch("/owner/branches/{$this->koronadal->id}", ['status' => 'inactive'])->assertRedirect('/owner/branches');
+    expect($this->koronadal->refresh()->status)->toBe(BranchStatus::Inactive)
         ->and(Branch::query()->count())->toBe(2);
 
-    $this->actingAs($this->owner)->patch("/owner/branches/{$this->gensan->id}", ['status' => 'active'])->assertRedirect('/owner/branches');
-    expect($this->gensan->refresh()->status)->toBe(BranchStatus::Active);
+    $this->actingAs($this->owner)->patch("/owner/branches/{$this->koronadal->id}", ['status' => 'active'])->assertRedirect('/owner/branches');
+    expect($this->koronadal->refresh()->status)->toBe(BranchStatus::Active);
 
-    expect(AuditLog::query()->where('subject_type', 'branch')->where('subject_id', $this->gensan->id)->orderBy('id')->pluck('action')->all())
-        ->toBe(['branch.deactivated', 'branch.reactivated']);
+    expect(AuditLog::query()->where('subject_type', 'branch')->where('subject_id', $this->koronadal->id)->orderBy('id')->pluck('action')->all())
+        ->toBe(['branch.created', 'branch.deactivated', 'branch.reactivated']);
 });
 
 it('refuses to deactivate a branch that is still setting up and never deletes one', function (): void {
@@ -182,4 +187,43 @@ it('refuses every other role on the owner routes', function (string $role): void
 it('sends a guest to the sign-in page', function (): void {
     $this->get('/owner/branches')->assertRedirect('/login');
     $this->get('/owner/accounts')->assertRedirect('/login');
+});
+
+/*
+| An inactive branch is fully stopped (Gab, 2026-12-01): its staff and devices cannot sign in or
+| use the app, and it cannot be switched off while a shift is open. The owner still reads it.
+*/
+
+it('refuses to switch a branch off while a shift is open there', function (): void {
+    $this->actingAs($this->owner)->patch("/owner/branches/{$this->gensan->id}", ['status' => 'inactive']);
+
+    expect($this->gensan->refresh()->status)->toBe(BranchStatus::Active);
+    expect(fn () => app(SetBranchStatus::class)->handle($this->owner, $this->gensan->id, BranchStatus::Inactive))
+        ->toThrow(ActionRefused::class, 'shift is still open');
+});
+
+it('stops the staff and devices of an inactive branch from signing in or carrying on', function (): void {
+    $this->koronadal->update(['status' => BranchStatus::Active]);
+    $admin = $this->koronadalAdmin;
+    $roomboy = User::factory()->housekeeper()->create(['branch_id' => $this->koronadal->id, 'username' => 'kor.roomboy', 'password' => 'password']);
+    $roomboy->createToken('phone', ['housekeeper']);
+    $this->actingAs($admin)->get('/reports')->assertOk();
+
+    $this->actingAs($this->owner)->patch("/owner/branches/{$this->koronadal->id}", ['status' => 'inactive']);
+    expect($this->koronadal->refresh()->status)->toBe(BranchStatus::Inactive)
+        ->and($roomboy->tokens()->count())->toBe(0); // devices signed out
+
+    // Staff still signed in are stopped on the next page.
+    $this->actingAs($admin)->get('/reports')->assertForbidden();
+
+    // Nobody of that branch can sign in, on the web or the app.
+    auth()->logout();
+    $this->post('/login', ['username' => 'kor.roomboy', 'password' => 'password']);
+    $this->assertGuest();
+    expect(fn () => app(SignIn::class)->handle('kor.roomboy', 'password'))->toThrow(SignInRefused::class, 'branch is switched off');
+    $this->postJson('/api/auth/login', ['username' => 'kor.roomboy', 'password' => 'password', 'device_name' => 'phone'])->assertUnprocessable();
+
+    // The owner still reads its reports.
+    $this->actingAs($this->owner)->post("/owner/branches/{$this->koronadal->id}/open")->assertRedirect('/dashboard');
+    $this->get('/reports/shifts')->assertOk();
 });

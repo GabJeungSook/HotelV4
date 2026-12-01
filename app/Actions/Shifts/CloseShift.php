@@ -14,6 +14,7 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\CashCount;
 use App\Models\CashCountDraft;
+use App\Models\CashCountRedo;
 use App\Models\CashMovement;
 use App\Models\Payment;
 use App\Models\Reason;
@@ -29,7 +30,6 @@ use App\Support\Clock;
 use App\Support\Money;
 use App\Support\ReasonText;
 use App\Support\Transaction;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Close the shift, steps 1 to 3 and the freeze (screens 22–24, APP_FLOW §4.16,
@@ -83,7 +83,7 @@ final class CloseShift
                 return $shift;
             }
 
-            if (CashCount::query()->where('shift_session_id', $shift->id)->exists()) {
+            if (CashCount::query()->current()->where('shift_session_id', $shift->id)->exists()) {
                 throw ActionRefused::because('The cash is already counted, so the close cannot be stopped now. Carry on from where it is.');
             }
 
@@ -105,12 +105,12 @@ final class CloseShift
     {
         return $this->transaction->run(function () use ($by, $branchId, $approver, $pin, $deviceKey): ShiftSession {
             $shift = $this->closing($branchId);
-            $count = CashCount::query()->where('shift_session_id', $shift->id)->first()
+            $count = CashCount::query()->current()->where('shift_session_id', $shift->id)->first()
                 ?? throw ActionRefused::because('There is no count to redo yet.');
 
             $label = "{$shift->period_name} shift · ".$shift->business_date->toDateString();
 
-            $this->approveByPin->handle(
+            $approval = $this->approveByPin->handle(
                 $approver, $pin, $deviceKey, $by, $branchId,
                 ApprovalAction::RedoCount, 'shift_session', $shift->id,
                 'Redo cash count', "Redo count · {$label} · was ".($count->total_cash ?? Money::zero())->format(),
@@ -118,9 +118,14 @@ final class CloseShift
 
             $this->audit($by, $shift, 'shift.count_reopened', ['was' => $count->total_cash?->centavos() ?? 0]);
 
-            // Remove the mistaken count and its draft and clear the result so the wizard returns to
-            // the count step. The audit row above is the lasting record of what was removed.
-            DB::table('cash_counts')->where('shift_session_id', $shift->id)->delete();
+            // Every count is kept (Gab, 2026-12-01): the mistaken one is marked redone, not removed.
+            // Clear the draft and the result so the wizard returns to the count step.
+            CashCountRedo::query()->create([
+                'cash_count_id' => $count->id,
+                'approval_id' => $approval->id,
+                'created_by' => $by->id,
+                'created_at' => $this->clock->now(),
+            ]);
             CashCountDraft::query()->where('shift_session_id', $shift->id)->delete();
             $shift->update([
                 'expected_cash' => null,
@@ -148,7 +153,7 @@ final class CloseShift
     {
         return $this->transaction->run(function () use ($by, $branchId, $pieces, $witness, $total): CashCount {
             $shift = $this->closing($branchId);
-            $saved = CashCount::query()->where('shift_session_id', $shift->id)->first();
+            $saved = CashCount::query()->current()->where('shift_session_id', $shift->id)->first();
 
             if ($saved !== null) {
                 return $saved;
@@ -193,7 +198,7 @@ final class CloseShift
     {
         return $this->transaction->run(function () use ($branchId, $reason, $note): ShiftSession {
             $shift = $this->closing($branchId);
-            $count = CashCount::query()->where('shift_session_id', $shift->id)->first()
+            $count = CashCount::query()->current()->where('shift_session_id', $shift->id)->first()
                 ?? throw ActionRefused::because('Count the cash first.');
 
             $expected = $this->expected($shift);

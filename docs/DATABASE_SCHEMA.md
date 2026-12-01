@@ -22,7 +22,7 @@
 | Booleans | `TINYINT(1)`, names start with `is_` or end with `_enabled`. |
 | Branch scope | Every operational table has `branch_id NOT NULL`. Models use the `BelongsToBranch` global scope. |
 | Deletes | No soft deletes and no hard deletes on money, stays, shifts or stock. Config rows use `is_active`. |
-| Append-only tables | `folio_lines`, `payments`, `payment_allocations`, `cash_counts`, `stock_movements`, `shift_forwarded_stays`, `room_status_logs`, `approvals`, `audit_logs`. No `UPDATE` except the void columns on `cash_movements`. Corrections are new rows. |
+| Append-only tables | `folio_lines`, `payments`, `payment_allocations`, `cash_counts`, `cash_count_redos`, `stock_movements`, `shift_forwarded_stays`, `room_status_logs`, `approvals`, `audit_logs`. No `UPDATE` except the void columns on `cash_movements`. Corrections are new rows. |
 | "One at a time" rules | Enforced by a generated column with a `UNIQUE` index (MySQL has no partial indexes). See `stays.active_room_id` and `shift_sessions.open_branch_id`. |
 | Schema versioning | Laravel migrations only. One migration per table, named in section 6. Never edit a migration that has run in production; add a new one. |
 
@@ -166,6 +166,7 @@ CREATE TABLE branches (
   cleaning_target_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15,
   cleaning_urgent_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 120,
   house_rules TEXT NULL,
+  auto_print_slips TINYINT(1) NOT NULL DEFAULT 1,  -- off: the slip page waits for Print (2026-12-01)
   next_stay_number INT UNSIGNED NOT NULL DEFAULT 1,
   next_pos_number INT UNSIGNED NOT NULL DEFAULT 1,
   next_z_number INT UNSIGNED NOT NULL DEFAULT 1,
@@ -498,10 +499,25 @@ CREATE TABLE cash_counts (
   counted_by BIGINT UNSIGNED NOT NULL,
   witness_id BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL,
-  UNIQUE KEY cash_counts_shift_unique (shift_session_id),
+  KEY cash_counts_shift_idx (shift_session_id),   -- not unique: a redone count is kept (2026-12-01)
   CONSTRAINT cash_counts_shift_fk FOREIGN KEY (shift_session_id) REFERENCES shift_sessions(id),
   CONSTRAINT cash_counts_user_fk FOREIGN KEY (counted_by) REFERENCES users(id),
   CONSTRAINT cash_counts_total_chk CHECK (total_cash >= 0)
+);
+
+-- A count redone with a supervisor PIN (Gab, 2026-12-01: keep every count). The count it points
+-- at stays as it was; the shift's current count is its cash_counts row with no redo
+-- (CashCount::current(), as a voided folio line is one with a reversal). Append-only.
+CREATE TABLE cash_count_redos (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  cash_count_id BIGINT UNSIGNED NOT NULL,
+  approval_id BIGINT UNSIGNED NOT NULL,           -- approvals.action = 'redo_count'
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL,
+  UNIQUE KEY cash_count_redos_count_unique (cash_count_id),
+  CONSTRAINT cash_count_redos_count_fk FOREIGN KEY (cash_count_id) REFERENCES cash_counts(id),
+  CONSTRAINT cash_count_redos_approval_fk FOREIGN KEY (approval_id) REFERENCES approvals(id),
+  CONSTRAINT cash_count_redos_user_fk FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
 CREATE TABLE shift_handovers (
@@ -668,6 +684,8 @@ CREATE TABLE folio_lines (
   product_id BIGINT UNSIGNED NULL,
   description VARCHAR(120) NOT NULL,
   quantity INT NOT NULL DEFAULT 1,
+  extension_hours SMALLINT UNSIGNED NULL,      -- extension lines: the hours added (voiding takes them back)
+  cycle_hours_before SMALLINT UNSIGNED NULL,   -- extension lines: stays.cycle_hours_used before it
   unit_amount BIGINT NOT NULL,
   amount BIGINT NOT NULL,                     -- signed: discounts and reversals are negative
   reversal_of_id BIGINT UNSIGNED NULL,
@@ -924,7 +942,7 @@ CREATE TABLE cleaning_tasks (
 CREATE TABLE approvals (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   branch_id BIGINT UNSIGNED NOT NULL,
-  action ENUM('transfer','void_line','cancel_stay','void_cash_movement','void_sale','force_close_shift','close_without_handover','cancel_reservation','refund_no_show','change_shift_period','approve_variance','reason_requires_manager') NOT NULL,
+  action ENUM('transfer','void_line','cancel_stay','void_cash_movement','void_sale','force_close_shift','close_without_handover','cancel_reservation','refund_no_show','change_shift_period','approve_variance','reason_requires_manager','cancel_hall_booking','redo_count','non_cash_refund') NOT NULL,
   subject_type VARCHAR(40) NOT NULL,          -- 'stay','folio_line','cash_movement','pos_order','shift_session'
   subject_id BIGINT UNSIGNED NOT NULL,
   requested_by BIGINT UNSIGNED NOT NULL,
@@ -1264,6 +1282,10 @@ File names use the prefix `2026_11_12_` plus a running number so they sort in de
 | 2026_11_24_000005 | `create_hall_bookings_table` | `hall_bookings`, `hall_booking_items` — a booking and its quote lines |
 | 2026_11_24_000006 | `add_hall_booking_to_ledger` | `folio_lines`/`payments` gain `hall_booking_id` + relaxed owner CHECK; `folio_lines.kind` adds `event_hall`; `branches.event_hall_enabled` |
 | 2026_11_24_000007 | `add_cancel_hall_booking_approval` | `approvals.action` adds `cancel_hall_booking` |
+| 2026_12_01_000002 | `add_extension_fields_to_folio_lines` | `folio_lines.extension_hours`, `cycle_hours_before`: voiding the latest extension rolls the stay's check-out and cycle back (Gab, 1 Dec 2026) |
+| 2026_12_01_000003 | `add_non_cash_refund_approval` | `approvals.action` adds `non_cash_refund`: a GCash/card deposit handed back in cash needs a supervisor PIN (Gab, 1 Dec 2026) |
+| 2026_12_01_000004 | `create_cash_count_redos_table` | `cash_count_redos`; `cash_counts.shift_session_id` no longer unique — a redone count is kept, never deleted (Gab, 1 Dec 2026) |
+| 2026_12_01_000005 | `add_auto_print_slips_to_branches` | `branches.auto_print_slips` (default on): the check-in slip prints by itself or waits for Print (Gab, 1 Dec 2026) |
 
 Generated columns and CHECK constraints are added with `DB::statement()` inside the migration, because the schema builder cannot express them.
 
@@ -1278,7 +1300,8 @@ Generated columns and CHECK constraints are added with `DB::statement()` inside 
 | `Stay` | belongsTo branch, room, roomType, discount, checkinShift, checkoutShift · hasMany stayRooms, folioLines, payments, cleaningTasks |
 | `FolioLine` | belongsTo stay, posOrder, product, shiftSession, room, creator · hasMany allocations · hasOne reversal · belongsTo reversalOf |
 | `Payment` | belongsTo stay, posOrder, shiftSession, creator · hasMany allocations |
-| `ShiftSession` | belongsTo branch, definition, opener, closer · hasMany members, folioLines, payments, cashMovements, forwardedStays, stockMovements · hasOne cashCount, handoverOut, handoverIn |
+| `CashCount` | belongsTo shiftSession, counter, witness · hasOne redo (`CashCountRedo`) · scope `current()` = not redone |
+| `ShiftSession` | belongsTo branch, definition, opener, closer · hasMany members, folioLines, payments, cashMovements, forwardedStays, stockMovements · hasOne cashCount (the current one), handoverOut, handoverIn |
 | `Product` | belongsTo branch · hasMany stockMovements, priceLogs, ingredients (`ProductIngredient`, the recipe) |
 | `ProductIngredient` | belongsTo branch, product, ingredient (`Product`) |
 | `PosOrder` | belongsTo branch, shiftSession, stay · hasMany folioLines, payments |

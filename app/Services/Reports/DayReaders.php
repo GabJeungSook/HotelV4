@@ -289,10 +289,19 @@ trait DayReaders
             ->whereIn('branch_id', $branchIds)->where('status', ShiftStatus::Closed)
             ->whereBetween('business_date', [$from, $to])->pluck('id');
 
+        // Every line of those shifts, voids included, as the frozen figures were made: a void in the
+        // range nets its sale out, a void made after the range leaves the sale in (QA 2026-12-01).
+        // A void is grouped under its sale's name ("Void: Chips" → Chips).
         $lines = FolioLine::query()->withoutGlobalScopes()
             ->whereIn('shift_session_id', $shiftIds)
-            ->whereNull('reversal_of_id')->whereDoesntHave('reversal')
-            ->get(['id', 'kind', 'stay_id', 'description', 'amount']);
+            ->get(['id', 'kind', 'stay_id', 'description', 'amount', 'reversal_of_id']);
+        $originals = FolioLine::query()->withoutGlobalScopes()
+            ->whereIn('id', $lines->pluck('reversal_of_id')->filter()->unique()->all())->pluck('description', 'id');
+        $lines->each(function (FolioLine $l) use ($originals): void {
+            if ($l->reversal_of_id !== null && isset($originals[$l->reversal_of_id])) {
+                $l->description = (string) $originals[$l->reversal_of_id];
+            }
+        });
 
         $sum = fn (Collection $rows): int => (int) $rows->sum(fn (FolioLine $l): int => $l->amount?->centavos() ?? 0);
 
@@ -308,9 +317,10 @@ trait DayReaders
                 return $typeId === null ? 'Room' : ($typeName[$typeId] ?? 'Room');
             })
             ->map(fn (Collection $g, string $name): array => ['name' => $name, 'amount' => $sum($g)])
+            ->filter(fn (array $r): bool => $r['amount'] !== 0)
             ->sortByDesc('amount')->values();
 
-        foreach ([[LineKind::TransferDifference, 'Transfers'], [LineKind::Damage, 'Damage charges'], [LineKind::ForfeitedDeposit, 'Forfeited deposits'], [LineKind::Discount, 'Discounts']] as [$kind, $label]) {
+        foreach ([[LineKind::TransferDifference, 'Transfers'], [LineKind::Damage, 'Damage charges'], [LineKind::ForfeitedDeposit, 'Forfeited deposits'], [LineKind::EventHall, 'Event hall'], [LineKind::Discount, 'Discounts']] as [$kind, $label]) {
             $amount = $sum($lines->where('kind', $kind));
             if ($amount !== 0) {
                 $rooms->push(['name' => $label, 'amount' => $amount]);
@@ -320,6 +330,7 @@ trait DayReaders
         $extras = $lines->whereIn('kind', [LineKind::FoodDrink, LineKind::Amenity])
             ->groupBy('description')
             ->map(fn (Collection $g, string $name): array => ['name' => $name, 'amount' => $sum($g)])
+            ->filter(fn (array $r): bool => $r['amount'] !== 0)
             ->sortByDesc('amount')->values();
 
         return ['rooms' => $rooms->values()->all(), 'extras' => $extras->all()];
@@ -341,7 +352,15 @@ trait DayReaders
             ->where('checked_in_at', '<', $end)
             ->where(fn ($q) => $q->whereNull('checked_out_at')->orWhere('checked_out_at', '>=', $start))
             ->get();
-        $cancelled = $stays->where('state', StayState::Cancelled);
+        // A cancelled stay has no check-out, so it would match every later day too: count it on the
+        // day it was cancelled — when CancelStay closed its room row (QA 2026-12-01).
+        $cancelledIds = $stays->where('state', StayState::Cancelled)->pluck('id');
+        $cancelledAt = StayRoom::query()->whereIn('stay_id', $cancelledIds)->selectRaw('stay_id, MAX(to_at) as at')->groupBy('stay_id')->pluck('at', 'stay_id');
+        $cancelled = $stays->where('state', StayState::Cancelled)->filter(function (Stay $s) use ($cancelledAt, $start, $end): bool {
+            $at = isset($cancelledAt[$s->id]) ? CarbonImmutable::parse((string) $cancelledAt[$s->id], 'UTC') : null;
+
+            return $at !== null && $at->greaterThanOrEqualTo($start) && $at->lessThan($end);
+        });
         $guests = $stays->reject(fn (Stay $s): bool => $s->state === StayState::Cancelled);
 
         $atStart = $guests->filter(fn (Stay $s): bool => $s->checked_in_at->lessThan($start));
@@ -411,7 +430,7 @@ trait DayReaders
         [$start] = $this->days->window($branchId, $days[0]);
         [, $end] = $this->days->window($branchId, end($days));
 
-        $names = User::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('name', 'id');
+        $names = User::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))->pluck('name', 'id'); // the owner has no branch
         $typeNames = RoomType::query()->withoutGlobalScopes()->where('branch_id', $branchId)->orderBy('id')->pluck('name', 'id');
         $reasons = TransferReason::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('name', 'id');
         $roomNo = Room::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('number', 'id');
@@ -435,7 +454,8 @@ trait DayReaders
             }
         }
 
-        $departTotals = FolioLine::query()->withoutGlobalScopes()->whereIn('stay_id', $departedIds)->whereNull('reversal_of_id')
+        // Every line, voids included: a void's reversal nets its original out (QA 2026-12-01).
+        $departTotals = FolioLine::query()->withoutGlobalScopes()->whereIn('stay_id', $departedIds)
             ->selectRaw('stay_id, SUM(amount) as total')->groupBy('stay_id')->pluck('total', 'stay_id');
         foreach ($departedIds as $id) {
             $s = $stayById[$id];
@@ -514,7 +534,7 @@ trait DayReaders
             'transfer' => [ApprovalAction::Transfer],
             'shift' => [ApprovalAction::ForceCloseShift, ApprovalAction::CloseWithoutHandover, ApprovalAction::ChangeShiftPeriod, ApprovalAction::ApproveVariance],
         ];
-        $names = User::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('name', 'id');
+        $names = User::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))->pluck('name', 'id'); // the owner has no branch
 
         $counts = ['void' => 0, 'cancel' => 0, 'transfer' => 0, 'shift' => 0, 'other' => 0];
         $rows = [];
@@ -563,7 +583,7 @@ trait DayReaders
         [$start] = $this->days->window($branchId, $days[0]);
         [, $end] = $this->days->window($branchId, end($days));
 
-        $names = User::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('name', 'id');
+        $names = User::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))->pluck('name', 'id'); // the owner has no branch
         $categories = ExpenseCategory::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('name', 'id');
 
         $moves = CashMovement::query()->withoutGlobalScopes()->where('branch_id', $branchId)

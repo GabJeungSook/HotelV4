@@ -9,6 +9,7 @@ import StatusLabel from '@/Components/StatusLabel.vue';
 import { useConnection } from '@/Composables/useConnection';
 import { formatDateTime, formatDuration } from '@/Composables/useDateTime';
 import { useFlashToast } from '@/Composables/useFlashToast';
+import { useHoldScanner } from '@/Composables/useHoldScanner';
 import { useShared } from '@/Composables/useShared';
 import { useShell } from '@/Composables/useShell';
 import type { Tone } from '@/types/ui';
@@ -40,6 +41,8 @@ const { props: shared } = useShared();
 const switching = ref(false);
 
 useFlashToast();
+// A USB scanner reading the guest's kiosk QR (30) works on every front desk screen.
+useHoldScanner();
 onMounted(() => useConnection().start(shared.value.app?.heartbeat ?? 5));
 
 const nav = computed(() => (shared.value.nav?.length ? shared.value.nav : frontDeskNav));
@@ -74,7 +77,7 @@ const canClose = computed(() => {
     const s = shared.value.shift;
     const me = shared.value.auth;
 
-    return !props.shift && !props.guide && !!s && !!me && (me.role === 'supervisor' || s.members.some((m) => m.id === me.user.id));
+    return !props.shift && !props.guide && !!s && !!me && (me.role === 'supervisor' || (s.members ?? []).some((m) => m.id === me.user.id));
 });
 const overdue = computed(() => (!props.shift && shared.value.shift?.overdue ? shared.value.shift : null));
 // "… is closing the shift" (APP_FLOW §3) for the other member, on every front desk page but the guide itself.

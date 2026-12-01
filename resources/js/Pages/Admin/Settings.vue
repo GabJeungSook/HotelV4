@@ -64,6 +64,7 @@ interface Settings {
     slip_header: string;
     address: string;
     house_rules: string | null;
+    auto_print_slips: boolean;
 }
 
 interface ListRow {
@@ -135,7 +136,7 @@ const GROUP_KEYS: Record<Group, (keyof Settings)[]> = {
         'cleaning_urgent_minutes',
     ],
     vat: ['vat_enabled', 'vat_mode', 'vat_rate_percent', 'vat_amount', 'tin', 'registered_name'],
-    printing: ['name', 'slip_header', 'address', 'house_rules'],
+    printing: ['name', 'slip_header', 'address', 'house_rules', 'auto_print_slips'],
 };
 const GROUP_TITLE: Record<Group, string> = { stays: 'Stays', money: 'Money', shifts: 'Shifts', modules: 'Modules', vat: 'VAT', printing: 'Branch details' };
 
@@ -802,6 +803,11 @@ function toggleDiscount(d: Discount, on: boolean): void {
                         <UFormField label="House rules" :error="form.errors.house_rules" help="One rule per line. Shown on the kiosk and the check-in slip.">
                             <UTextarea v-model="form.house_rules" :rows="5" class="w-full" />
                         </UFormField>
+                        <USwitch
+                            v-model="form.auto_print_slips"
+                            label="Print slips automatically"
+                            description="On: the check-in slip opens the print dialog by itself. Off: the front desk presses Print when the guest wants one."
+                        />
                     </template>
                 </div>
             </template>

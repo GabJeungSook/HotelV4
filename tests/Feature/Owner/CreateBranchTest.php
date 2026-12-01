@@ -213,3 +213,19 @@ it('shows the add-branch form with the branches to copy from', function (): void
         ->component('Owner/BranchForm')
         ->where('sources', [['value' => $this->source->id, 'label' => 'Hotel Dalisay GenSan']]));
 });
+
+it('copies a branch that has floor and room rates: only the room-type rates are copied', function (): void {
+    $typeRates = Rate::query()->withoutGlobalScopes()->where('branch_id', $this->source->id)->whereNotNull('room_type_id')->count();
+    $floor = Floor::query()->withoutGlobalScopes()->where('branch_id', $this->source->id)->firstOrFail();
+    Rate::query()->create(['branch_id' => $this->source->id, 'floor_id' => $floor->id, 'stay_kind' => 'hourly', 'hours' => 12, 'amount' => 60000]);
+    Rate::query()->create(['branch_id' => $this->source->id, 'room_id' => Hotel::room('203')->id, 'stay_kind' => 'hourly', 'hours' => 6, 'amount' => 48000]);
+
+    $result = app(CreateBranch::class)->handle($this->owner, [
+        'name' => 'Dalisay Koronadal', 'address' => 'Gensan Drive, Koronadal City', 'code_prefix' => 'dkr',
+        'admin_name' => 'Ana Reyes', 'admin_username' => 'ana.reyes', 'copy_from_id' => $this->source->id,
+    ]);
+    $copied = Rate::query()->withoutGlobalScopes()->where('branch_id', $result['branch']->id);
+
+    expect((clone $copied)->count())->toBe($typeRates)
+        ->and((clone $copied)->whereNull('room_type_id')->count())->toBe(0);
+});

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Actions\Stays;
 
+use App\Actions\Auth\ApproveByPin;
+use App\Enums\ApprovalAction;
 use App\Enums\CleaningTrigger;
 use App\Enums\DepositType;
 use App\Enums\LineKind;
@@ -48,6 +50,7 @@ final class CheckOutGuest
         private readonly StayLedger $ledger,
         private readonly StayQuery $stays,
         private readonly Transaction $transaction,
+        private readonly ApproveByPin $approveByPin,
     ) {}
 
     /**
@@ -64,6 +67,9 @@ final class CheckOutGuest
         ?Money $amountGiven = null,
         ?string $referenceNo = null,
         bool $depositClaimed = true,
+        ?User $approver = null,
+        ?string $approverPin = null,
+        ?string $deviceKey = null,
     ): Stay {
         $fresh = Stay::query()->withoutGlobalScopes()->findOrFail($stay->id);
 
@@ -71,7 +77,7 @@ final class CheckOutGuest
             return $fresh;
         }
 
-        return $this->transaction->run(function () use ($by, $fresh, $keyReturned, $remoteReturned, $damages, $payWith, $amountGiven, $referenceNo, $depositClaimed): Stay {
+        return $this->transaction->run(function () use ($by, $fresh, $keyReturned, $remoteReturned, $damages, $payWith, $amountGiven, $referenceNo, $depositClaimed, $approver, $approverPin, $deviceKey): Stay {
             // Lock order: shift → room → stay → products.
             $shift = $this->currentShift->forWrite($fresh->branch_id);
             $room = Room::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($fresh->room_id);
@@ -136,6 +142,23 @@ final class CheckOutGuest
                 throw BalanceNotZero::make();
             }
 
+            // Refunds are cash (Gab, 2026-12-01). A deposit that came in by GCash or card is handed
+            // back in cash only with a supervisor's PIN, so the drawer is not emptied unseen.
+            $approvalId = null;
+            $nonCash = $this->stays->nonCashDepositHeld($locked->id);
+
+            if ($depositClaimed && $nonCash->isPositive()) {
+                if ($approver === null || $approverPin === null || $deviceKey === null) {
+                    throw ActionRefused::because("{$nonCash->format()} of the deposit was paid by GCash or card. Handing it back in cash needs a supervisor’s PIN.");
+                }
+
+                $approvalId = $this->approveByPin->handle(
+                    $approver, $approverPin, $deviceKey, $by, (int) $locked->branch_id,
+                    ApprovalAction::NonCashRefund, 'stay', $locked->id,
+                    'Deposit paid by GCash/card returned in cash', "{$locked->code} · {$nonCash->format()} in cash",
+                )->id;
+            }
+
             foreach ([DepositType::Key, DepositType::Guest] as $type) {
                 $held = $this->stays->depositHeld($locked->id, $type);
 
@@ -144,7 +167,7 @@ final class CheckOutGuest
                 }
 
                 if ($depositClaimed) {
-                    $this->ledger->refundDeposit($shift, $locked, $by, $type, 'returned at check-out');
+                    $this->ledger->refundDeposit($shift, $locked, $by, $type, 'returned at check-out', $approvalId);
 
                     continue;
                 }

@@ -6,10 +6,12 @@ use App\Actions\Stays\HoldRoom;
 use App\Enums\StayKind;
 use App\Enums\StayState;
 use App\Http\Middleware\EnsureDeviceKey;
+use App\Models\Branch;
 use App\Models\FolioLine;
 use App\Models\RoomType;
 use App\Models\Stay;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Support\Hotel;
@@ -67,6 +69,31 @@ it('opens the confirm screen (7) for a scanned hold code', function (): void {
 
     $this->get('/board?q='.$hold->code)->assertRedirect("/stays/{$hold->id}/confirm");
     $this->get('/board?q=DGS-26-999999')->assertOk();
+});
+
+it('opens a hold scanned on any front desk screen, its folio once checked in, or says the code is unknown', function (): void {
+    $hold = ($this->hold)();
+
+    // The confirm screen, even after the hold ran out: it says so there.
+    $this->get('/holds/scan?code='.strtolower($hold->code))->assertRedirect("/stays/{$hold->id}/confirm");
+
+    $this->post("/stays/{$hold->id}/confirm", ['method' => 'cash', 'tendered' => 60000, 'idempotency_key' => (string) Str::uuid()]);
+    $this->get('/holds/scan?code='.$hold->code)->assertRedirect("/stays/{$hold->id}");
+    expect(session('inertia.flash_data.toast.message'))->toBe("{$hold->code} is already checked in.");
+
+    $this->from('/shift')->get('/holds/scan?code=DGS-26-999999')->assertRedirect('/shift');
+    expect(session('inertia.flash_data.toast.type'))->toBe('error')
+        ->and(session('inertia.flash_data.toast.message'))->toBe('No kiosk booking here has the code DGS-26-999999. Check the code under the QR, or scan it again.');
+
+    $this->from('/board')->get('/holds/scan?code=not-a-code')->assertRedirect('/board');
+});
+
+it('does not open a hold of another branch from a scan', function (): void {
+    $hold = ($this->hold)();
+    DB::table('stays')->where('id', $hold->id)->update(['branch_id' => Branch::factory()->create()->id]);
+
+    $this->get('/holds/scan?code='.$hold->code)->assertRedirect('/board');
+    expect(session('inertia.flash_data.toast.type'))->toBe('error');
 });
 
 it('shows the confirm screen with what the guest picked and the amount to collect', function (): void {

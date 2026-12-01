@@ -36,6 +36,10 @@ final class SetUserActive
             }
 
             $user->update(['is_active' => $active]);
+
+            if (! $active) {
+                $user->tokens()->delete(); // and signs their devices out of the mobile app
+            }
             $this->audit->record($by, $branchId, $active ? 'user.reactivated' : 'user.deactivated', 'user', $user->id, ['is_active' => ! $active], ['is_active' => $active]);
 
             return $user;

@@ -47,6 +47,8 @@ interface Option {
 const props = defineProps<{
     room: { id: number; number: string; type: string; type_id: number; floor: string; status: string };
     options: Option[];
+    /** The branch prints slips automatically (else the button says just "Check in"). */
+    auto_print?: boolean;
     deposit: { name: string; amount: number };
     discounts: { id: number; name: string }[];
     methods: { value: string; label: string; needs_reference: boolean }[];
@@ -290,7 +292,7 @@ function submit(): void {
                 <UFormField v-else :label="`${method?.label ?? ''} reference no.`" name="reference_no" class="mt-4" :error="form.errors.reference_no">
                     <UInput v-model="form.reference_no" class="w-full" autocomplete="off" />
                 </UFormField>
-                <UButton type="submit" class="mt-5" size="xl" block label="Check in and print slip" :disabled="!ready" :loading="form.processing" />
+                <UButton type="submit" class="mt-5" size="xl" block :label="auto_print === false ? 'Check in' : 'Check in and print slip'" :disabled="!ready" :loading="form.processing" />
             </section>
         </form>
 

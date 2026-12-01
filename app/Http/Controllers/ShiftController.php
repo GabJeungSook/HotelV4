@@ -220,7 +220,8 @@ final class ShiftController extends Controller
                 app(SignOutShiftTeam::class)->handle($closing, [$receiver->id, $user->id]);
                 Inertia::flash('toast', ['type' => 'success', 'message' => "The shift is closed. {$receiver->name} opened the {$next->period_name} shift."]);
 
-                return redirect()->route('shift.report', $closing);
+                // The outgoing front desk is signed out once the slip is printed (Gab, 2026-12-01).
+                return redirect()->route('shift.report', ['shift' => $closing, 'handed_over' => 1]);
 
             case 'without_handover':
                 $approver = User::query()->where('is_active', true)->find($request->integer('approver_id'))
@@ -232,7 +233,7 @@ final class ShiftController extends Controller
                 app(SignOutShiftTeam::class)->handle($closed->id, [$user->id]);
                 Inertia::flash('toast', ['type' => 'success', 'message' => 'The shift is closed without handover. The next front desk uses Open shift.']);
 
-                return redirect()->route('shift.report', $closed->id);
+                return redirect()->route('shift.report', ['shift' => $closed->id, 'handed_over' => 1]);
         }
 
         throw ActionRefused::because('Unknown step.');
@@ -262,7 +263,10 @@ final class ShiftController extends Controller
     {
         $this->authorizeReport($request, $shift);
 
-        return Inertia::render('Shift/ReportSlip', $screens->report($shift));
+        // Right after their own hand-over, the outgoing front desk is signed out after the slip.
+        $signOut = $request->boolean('handed_over') && $shift->closed_by === $this->user($request)->id;
+
+        return Inertia::render('Shift/ReportSlip', [...$screens->report($shift), 'sign_out_after' => $signOut]);
     }
 
     /** Logs one print of slip 26 before the browser prints it, and says whether it is a reprint. */

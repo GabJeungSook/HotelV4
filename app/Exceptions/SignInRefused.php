@@ -25,4 +25,9 @@ final class SignInRefused extends DomainException
     {
         return new self('This account is switched off. Ask your branch admin.');
     }
+
+    public static function branchInactive(): self
+    {
+        return new self('This branch is switched off. Ask the owner.');
+    }
 }

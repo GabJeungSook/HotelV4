@@ -14,8 +14,11 @@ use App\Models\CashMovement;
 use App\Models\FolioLine;
 use App\Models\Payment;
 use App\Models\Product;
+use App\Models\ShiftForwardedStay;
 use App\Models\ShiftSession;
 use App\Models\StockMovement;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -194,11 +197,19 @@ final class ReportQuery
      * The ledger rows behind one figure of the shift reports (37, 37b, 38): "every figure can
      * be clicked to list the ledger lines behind it". Their amounts add up to the figure.
      *
+     * Paged (Gab, 2026-12-01): at most PER_PAGE rows a page, with the true count and total of
+     * every row behind the figure, so a long list never shows a smaller total than the report.
+     *
      * @param  list<int>  $shiftIds
-     * @return array{title: string, rows: list<array<string, mixed>>, total: int}
+     * @return array{title: string, rows: list<array<string, mixed>>, total: int, count: int, page: int, per_page: int}
      */
-    public function ledger(array $shiftIds, string $figure): array
+    public function ledger(array $shiftIds, string $figure, int $page = 1, int $perPage = self::PER_PAGE): array
     {
+        $this->page = max(1, $page);
+        $this->perPage = max(1, $perPage);
+        $this->count = 0;
+        $this->total = 0;
+
         [$name, $arg] = array_pad(explode(':', $figure, 2), 2, null);
         $lineKinds = [
             'room' => [LineKind::Room, LineKind::Discount], 'extension' => [LineKind::Extension], 'transfer_difference' => [LineKind::TransferDifference],
@@ -221,10 +232,66 @@ final class ReportQuery
             'expenses' => ['Expenses', $this->movements($shiftIds, CashMovementKind::Expense)],
             'remittance' => ['Remittance', $this->movements($shiftIds, CashMovementKind::Remittance)],
             'shortage_payments' => ['Shortage payments', $this->movements($shiftIds, CashMovementKind::ShortagePayment)],
+            // The guests behind "Less unpaid, forwarded out" and "Plus paid for earlier shifts".
+            'unpaid_out' => ['Unpaid, forwarded out', $this->forwarded($shiftIds)],
+            'unpaid_in' => ['Unpaid, taken over from the shift before', $this->forwarded(
+                DB::table('shift_handovers')->whereIn('to_shift_id', $shiftIds)->pluck('from_shift_id')->map(fn ($id): int => (int) $id)->all(),
+            )],
             default => ['', []],
         };
 
-        return ['title' => $result[0], 'rows' => $result[1], 'total' => (int) array_sum(array_column($result[1], 'amount'))];
+        return ['title' => $result[0], 'rows' => $result[1], 'total' => $this->total, 'count' => $this->count, 'page' => $this->page, 'per_page' => $this->perPage];
+    }
+
+    public const PER_PAGE = 500;
+
+    private int $page = 1;
+
+    private int $perPage = self::PER_PAGE;
+
+    private int $count = 0;
+
+    private int $total = 0;
+
+    /**
+     * Count and sum every row of a drill, then return one page of it.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Collection<int, TModel>
+     */
+    private function page(Builder $query, ?int $total = null): Collection
+    {
+        $this->count = (clone $query)->toBase()->getCountForPagination();
+        $this->total = $total ?? (int) (clone $query)->toBase()->sum('amount');
+
+        return $query->offset(($this->page - 1) * $this->perPage)->limit($this->perPage)->get();
+    }
+
+    /**
+     * The stays a shift forwarded with something unpaid (shift_forwarded_stays, frozen at close).
+     *
+     * @param  list<int>  $shiftIds
+     * @return list<array<string, mixed>>
+     */
+    private function forwarded(array $shiftIds): array
+    {
+        $query = ShiftForwardedStay::query()->with(['room' => fn ($q) => $q->withoutGlobalScopes(), 'stay' => fn ($q) => $q->withoutGlobalScopes()])
+            ->whereIn('shift_session_id', $shiftIds)->where('unpaid_amount', '>', 0)->orderBy('id');
+        $this->count = (clone $query)->toBase()->getCountForPagination();
+        $this->total = (int) (clone $query)->toBase()->sum('unpaid_amount');
+
+        return array_values($query->offset(($this->page - 1) * $this->perPage)->limit($this->perPage)->get()
+            ->map(fn (ShiftForwardedStay $f): array => [
+                'id' => $f->id,
+                'at' => ($f->expected_checkout_at ?? $f->created_at)->toIso8601String(),
+                'code' => $f->stay->code ?? null,
+                'room' => $f->room->number ?? null,
+                'description' => $f->guest_name.' · unpaid',
+                'by' => '',
+                'amount' => $f->unpaid_amount?->centavos() ?? 0,
+            ])->all());
     }
 
     private const BILL_KINDS = [PaymentKind::Payment, PaymentKind::Refund, PaymentKind::DepositApplied];
@@ -235,9 +302,12 @@ final class ReportQuery
      */
     private function lines(array $shiftIds, \Closure $filter): array
     {
-        return array_values($filter(FolioLine::query()->withoutGlobalScopes()->with(['stay' => fn ($q) => $q->withoutGlobalScopes(), 'room' => fn ($q) => $q->withoutGlobalScopes(), 'creator', 'posOrder' => fn ($q) => $q->withoutGlobalScopes()])
+        /** @var Builder<FolioLine> $query */
+        $query = $filter(FolioLine::query()->withoutGlobalScopes()->with(['stay' => fn ($q) => $q->withoutGlobalScopes(), 'room' => fn ($q) => $q->withoutGlobalScopes(), 'creator', 'posOrder' => fn ($q) => $q->withoutGlobalScopes()])
             ->whereIn('shift_session_id', $shiftIds))
-            ->orderBy('occurred_at')->orderBy('id')->limit(500)->get()
+            ->orderBy('occurred_at')->orderBy('id');
+
+        return array_values($this->page($query)
             ->map(fn (FolioLine $l): array => [
                 'id' => $l->id,
                 'at' => $l->occurred_at->toIso8601String(),
@@ -255,8 +325,14 @@ final class ReportQuery
      */
     private function payments(array $shiftIds, \Closure $filter, bool $applied = false): array
     {
-        $rows = $filter(Payment::query()->withoutGlobalScopes()->with(['stay' => fn ($q) => $q->withoutGlobalScopes(), 'creator'])->whereIn('shift_session_id', $shiftIds))
-            ->orderBy('created_at')->orderBy('id')->limit(500)->get();
+        /** @var Builder<Payment> $query */
+        $query = $filter(Payment::query()->withoutGlobalScopes()->with(['stay' => fn ($q) => $q->withoutGlobalScopes(), 'creator'])->whereIn('shift_session_id', $shiftIds))
+            ->orderBy('created_at')->orderBy('id');
+        // "Applied" figures count what each payment paid on bills, not the payment itself.
+        $appliedTotal = $applied
+            ? (int) DB::table('payment_allocations')->whereIn('payment_id', (clone $query)->toBase()->reorder()->select('payments.id'))->sum('amount')
+            : null;
+        $rows = $this->page($query, $appliedTotal);
         $allocated = $applied
             ? DB::table('payment_allocations')->whereIn('payment_id', $rows->pluck('id'))->groupBy('payment_id')->selectRaw('payment_id, SUM(amount) AS total')->pluck('total', 'payment_id')
             : collect();
@@ -278,9 +354,11 @@ final class ReportQuery
      */
     private function movements(array $shiftIds, CashMovementKind $kind): array
     {
-        return array_values(CashMovement::query()->withoutGlobalScopes()->with(['creator', 'expenseCategory' => fn ($q) => $q->withoutGlobalScopes()])
+        $query = CashMovement::query()->withoutGlobalScopes()->with(['creator', 'expenseCategory' => fn ($q) => $q->withoutGlobalScopes()])
             ->whereIn('shift_session_id', $shiftIds)->where('kind', $kind)->whereNull('voided_at')
-            ->orderBy('occurred_at')->orderBy('id')->get()
+            ->orderBy('occurred_at')->orderBy('id');
+
+        return array_values($this->page($query)
             ->map(fn (CashMovement $m): array => [
                 'id' => $m->id,
                 'at' => $m->occurred_at->toIso8601String(),

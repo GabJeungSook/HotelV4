@@ -20,6 +20,7 @@ use Tests\Support\Hotel;
 beforeEach(function (): void {
     $this->seed(DatabaseSeeder::class);
     $this->freezeClock('2026-11-12 01:00:00'); // 9:00 AM in Manila
+    config(['hotel.kiosk.holds_per_minute' => 100, 'hotel.kiosk.max_open_holds' => 100]); // limits: KioskHoldTest
     $this->kiosk = Hotel::user('kiosk-gensan-1');
     $this->deluxe = RoomType::query()->where('name', 'Deluxe')->firstOrFail();
     $this->actingAs($this->kiosk);

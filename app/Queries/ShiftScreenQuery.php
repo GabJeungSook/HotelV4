@@ -146,7 +146,7 @@ final class ShiftScreenQuery
             return 1;
         }
 
-        if (! CashCount::query()->where('shift_session_id', $shift->id)->exists()) {
+        if (! CashCount::query()->current()->where('shift_session_id', $shift->id)->exists()) {
             return 2;
         }
 
@@ -278,7 +278,7 @@ final class ShiftScreenQuery
      */
     public function result(ShiftSession $shift, User $viewer): array
     {
-        $count = CashCount::query()->with('counter')->where('shift_session_id', $shift->id)->firstOrFail();
+        $count = CashCount::query()->current()->with('counter')->where('shift_session_id', $shift->id)->firstOrFail();
         $payments = Payment::query()->withoutGlobalScopes()->where('shift_session_id', $shift->id)->where('method', PaymentMethod::Cash)->get();
         $movements = CashMovement::query()->withoutGlobalScopes()->where('shift_session_id', $shift->id)->whereNull('voided_at')->get();
         $cash = fn (PaymentKind $kind): int => (int) $payments->where('kind', $kind)->sum(fn (Payment $p): int => $p->amount?->centavos() ?? 0);
@@ -329,7 +329,7 @@ final class ShiftScreenQuery
      */
     public function handover(ShiftSession $shift, User $viewer): array
     {
-        $count = CashCount::query()->where('shift_session_id', $shift->id)->firstOrFail();
+        $count = CashCount::query()->current()->where('shift_session_id', $shift->id)->firstOrFail();
         $inHouse = $this->stays->inHouse($shift->branch_id);
         $unpaid = array_filter($inHouse, static fn (array $s): bool => $s['unpaid']->isPositive());
         $branch = Branch::query()->withoutGlobalScopes()->findOrFail($shift->branch_id);
@@ -419,7 +419,8 @@ final class ShiftScreenQuery
     private function nextPeriodName(ShiftSession $shift): string
     {
         $definitions = ShiftDefinition::query()->withoutGlobalScopes()->where('branch_id', $shift->branch_id)->where('is_active', true)->get()->all();
-        [$definition] = $this->calendar->following($definitions, $shift->shift_definition_id, $shift->business_date->toDateString());
+        // The same period HandOverShift will open (ShiftCalendar::nextAt).
+        [$definition] = $this->calendar->nextAt($definitions, $shift->shift_definition_id, $shift->business_date->toDateString(), $this->clock->now());
 
         return $definition->name;
     }

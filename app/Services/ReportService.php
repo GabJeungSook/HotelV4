@@ -395,7 +395,8 @@ final class ReportService
 
             if ($amountMode) {
                 $taxableGross += $amount;
-                $owners[$line->stay_id !== null ? 's'.$line->stay_id : ($line->pos_order_id !== null ? 'p'.$line->pos_order_id : 'h'.$line->hall_booking_id)] = true;
+                $key = $line->stay_id !== null ? 's'.$line->stay_id : ($line->pos_order_id !== null ? 'p'.$line->pos_order_id : 'h'.$line->hall_booking_id);
+                $owners[$key] = ($owners[$key] ?? 0) + $amount;
 
                 continue;
             }
@@ -406,13 +407,49 @@ final class ReportService
         }
 
         if ($amountMode) {
-            $vat = min($flat * count($owners), max(0, $taxableGross));
+            // One fixed VAT per stay, walk-in sale or hall booking (Gab, 2026-12-01): counted in
+            // the shift where it started (its first folio line is in this shift), and not when its
+            // lines in this shift net to nothing (voided in full). Both read only rows that never
+            // change, so a recompute of a closed shift gives the frozen figure.
+            $shiftId = $lines->first()?->shift_session_id;
+            $started = $shiftId === null ? [] : $this->startedIn((int) $shiftId, array_keys($owners));
+            $counted = array_filter($owners, fn (int $sum, string $key): bool => $sum > 0 && isset($started[$key]), ARRAY_FILTER_USE_BOTH);
+            $vat = min($flat * count($counted), max(0, $taxableGross));
             $vatable = $taxableGross - $vat;
 
             return ['mode' => VatMode::Amount->value, 'rate' => 0, 'amount' => $flat, 'vatable' => $vatable, 'vat' => $vat, 'exempt' => $exempt];
         }
 
         return ['mode' => VatMode::Percent->value, 'rate' => $rate, 'amount' => 0, 'vatable' => $vatable, 'vat' => $vat, 'exempt' => $exempt];
+    }
+
+    /**
+     * Which of these transactions ("s12" stay, "p7" sale, "h3" hall booking) wrote their first
+     * folio line in this shift.
+     *
+     * @param  list<string>  $keys
+     * @return array<string, true>
+     */
+    private function startedIn(int $shiftId, array $keys): array
+    {
+        $started = [];
+
+        foreach (['s' => 'stay_id', 'p' => 'pos_order_id', 'h' => 'hall_booking_id'] as $prefix => $column) {
+            $ids = array_values(array_map(fn (string $k): int => (int) substr($k, 1), array_filter($keys, fn (string $k): bool => $k[0] === $prefix)));
+
+            if ($ids === []) {
+                continue;
+            }
+
+            $first = FolioLine::query()->withoutGlobalScopes()->whereIn($column, $ids)->groupBy($column)->selectRaw("MIN(id) AS id, {$column} AS owner")->pluck('id', 'owner');
+            $inShift = FolioLine::query()->withoutGlobalScopes()->whereIn('id', $first->values())->where('shift_session_id', $shiftId)->pluck($column);
+
+            foreach ($inShift as $id) {
+                $started[$prefix.$id] = true;
+            }
+        }
+
+        return $started;
     }
 
     /** a / b rounded half away from zero, in integers (no floats for money). */

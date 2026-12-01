@@ -11,6 +11,7 @@ use App\Models\ShiftDefinition;
 use App\Models\User;
 use App\Queries\ShiftCalendarQuery;
 use App\Services\AttentionList;
+use App\Services\BlindRule;
 use App\Services\CurrentBranch;
 use App\Services\Dashboard\Period;
 use App\Services\DashboardService;
@@ -49,6 +50,8 @@ final class DashboardController extends Controller
         $methods = $branch->payment_methods->map(fn (PaymentMethod $m): string => $m->value)->all();
         $desk = $request->filled('desk') ? $request->integer('desk') : null;
         $band = $request->filled('band') ? (string) $request->query('band') : null;
+        // A supervisor who took money on the open shift sees no sales until it closes (rule 9).
+        $blind = app(BlindRule::class)->hidesLiveMoney($user, $branch->id);
 
         return Inertia::render('Dashboard/Branch', [
             'period' => $period,
@@ -57,8 +60,9 @@ final class DashboardController extends Controller
             'filters' => ['week' => $request->query('week'), 'desk' => $desk, 'band' => $band],
             'branch' => ['id' => $branch->id, 'name' => $branch->name, 'status' => $branch->status->value],
             'polling' => (int) config('hotel.polling.dashboard', 30),
+            'blind' => $blind,
             'kpis' => Inertia::defer(fn (): array => [
-                'totals' => $dash->totals($periods()),
+                'totals' => $blind ? self::withoutMoney($dash->totals($periods())) : $dash->totals($periods()),
                 'rooms' => $dash->roomsNow([$branch->id]),
                 'unpaid' => $dash->unpaid($branch->id),
                 'at' => $clock->now()->toIso8601String(),
@@ -67,7 +71,7 @@ final class DashboardController extends Controller
                 'nights' => $dash->occupancyNights($branch->id),
                 'period' => $periods()[$branch->id]->words(),
             ], 'charts'),
-            'overview' => Inertia::defer(fn (): array => $dash->salesOverview($dash->periods([$branch->id], $overview), $methods), 'overview'),
+            'overview' => Inertia::defer(fn (): array => $blind ? [] : $dash->salesOverview($dash->periods([$branch->id], $overview), $methods), 'overview'),
             'recent' => Inertia::defer(fn (): array => ['rows' => $dash->recentCheckins($branch->id)], 'recent'),
             'calendar' => Inertia::defer(fn (): array => $calendar->week($branch->id, $request->query('week') === null ? null : (string) $request->query('week'), $desk, $band), 'calendar'),
             'attention' => Inertia::defer(fn (): array => [
@@ -79,6 +83,17 @@ final class DashboardController extends Controller
     }
 
     /** The hour the branch's first shift starts, so "sales by hour" reads like its day. */
+    /**
+     * The KPI totals with the money taken out, for a blind reader.
+     *
+     * @param  array<string, mixed>  $totals
+     * @return array<string, mixed>
+     */
+    private static function withoutMoney(array $totals): array
+    {
+        return ['sales' => null, 'previous' => null, 'change' => null] + $totals;
+    }
+
     public static function startHour(Branch $branch): int
     {
         $start = ShiftDefinition::query()->withoutGlobalScopes()->where('branch_id', $branch->id)->where('is_active', true)

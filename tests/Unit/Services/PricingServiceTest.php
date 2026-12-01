@@ -365,3 +365,20 @@ it('has no late penalty for a type with no hourly rate', function (): void {
 
     expect($this->pricing->latePenalty(card(['hourly' => $hourly]), SUITE))->toBeNull();
 });
+
+it('applies a discount limited to a rate on a room priced by its own floor or room rate for the same option', function (): void {
+    // Promo limited to the Deluxe 6-hour type rate; room 77 has its own 6-hour rate (₱480).
+    $promo = new DiscountTerms('Promo', DiscountKind::Fixed, 5000, false, [rateId(DELUXE, 6)]);
+    $card = card(['roomHourly' => [77 => [6 => ['id' => 900, 'amount' => Money::ofCentavos(48000)]]]]);
+
+    $quote = $this->pricing->quoteStay($card, DELUXE, StayKind::Hourly, 6, $this->at, $promo, roomId: 77);
+
+    expect([$quote->roomAmount->centavos(), $quote->discountAmount->centavos()])->toBe([48000, 5000]);
+});
+
+it('still refuses that discount on a different option of the same room', function (): void {
+    $promo = new DiscountTerms('Promo', DiscountKind::Fixed, 5000, false, [rateId(DELUXE, 6)]);
+    $card = card(['roomHourly' => [77 => [12 => ['id' => 901, 'amount' => Money::ofCentavos(70000)]]]]);
+
+    $this->pricing->quoteStay($card, DELUXE, StayKind::Hourly, 12, $this->at, $promo, roomId: 77);
+})->throws(DiscountNotAllowed::class);

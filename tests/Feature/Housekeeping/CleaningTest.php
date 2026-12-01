@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Housekeeping\FinishCleaning;
+use App\Actions\Housekeeping\ResetCleaning;
 use App\Actions\Housekeeping\StartCleaning;
 use App\Actions\Stays\CheckOutGuest;
 use App\Enums\CleaningResult;
@@ -293,4 +294,19 @@ it('shows the penalty per housekeeper, per late room and in total on the houseke
     expect($tables[0]['columns'])->toContain('Penalty')
         ->and($tables[0]['rows'][0])->toContain('900.00')
         ->and($tables[1]['columns'])->toContain('Penalty');
+});
+
+it('gives a reset clean a fresh deadline from the reset, so the next roomboy is not penalised for the stuck one', function (): void {
+    $task = ($this->leave)('205');
+    ($this->start)($this->dodong, $task);
+    $this->travelClock(300); // stuck past the 240-minute deadline
+    $fresh = app(ResetCleaning::class)->handle(Hotel::supervisor(), $task->fresh());
+
+    expect($fresh->due_at->toDateTimeString())->toBe(app(Clock::class)->now()->addMinutes(240)->toDateTimeString())
+        ->and($fresh->queued_at->toDateTimeString())->toBe($task->queued_at->toDateTimeString()); // keeps its place in the queue
+
+    ($this->start)($this->joy, $fresh);
+    $this->travelClock(20);
+    ($this->finish)($this->joy, $fresh);
+    expect([$fresh->fresh()->is_late, $fresh->fresh()->penalty_amount])->toBe([false, null]);
 });

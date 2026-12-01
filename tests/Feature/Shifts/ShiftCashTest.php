@@ -164,3 +164,15 @@ it('refuses to void an entry of a closed shift', function (): void {
     expect(fn () => voidEntry($m))->toThrow(ActionRefused::class, 'This entry belongs to a closed shift');
     expect($m->refresh()->voided_at)->toBeNull();
 });
+
+it('caps shortage payments at the shift shortage, counting only payments that were not voided', function (): void {
+    $short = ShiftSession::factory()->closed()->create(['branch_id' => $this->branch->id, 'business_date' => '2026-11-10', 'variance_amount' => -5000, 'variance_note' => 'Wrong change', 'counted_cash' => 0, 'expected_cash' => 5000]);
+
+    $first = record(CashMovementKind::ShortagePayment, 3000, ['for' => $short->id]);
+    expect(fn () => record(CashMovementKind::ShortagePayment, 2500, ['for' => $short->id]))->toThrow(ActionRefused::class, '₱20.00 is left');
+
+    record(CashMovementKind::ShortagePayment, 2000, ['for' => $short->id]); // exactly the rest
+    voidEntry($first);
+    record(CashMovementKind::ShortagePayment, 3000, ['for' => $short->id]); // the voided ₱30 can be paid again
+    expect(fn () => record(CashMovementKind::ShortagePayment, 1, ['for' => $short->id]))->toThrow(ActionRefused::class, 'already paid back');
+});

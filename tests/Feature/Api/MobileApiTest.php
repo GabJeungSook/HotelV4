@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Admin\ResetUserPassword;
+use App\Actions\Admin\SetUserActive;
 use App\Actions\Stays\CheckOutGuest;
 use App\Models\CleaningTask;
 use App\Models\RoomType;
@@ -122,4 +124,16 @@ it('returns a domain refusal as JSON', function (): void {
     $this->postJson('/api/kiosk/hold', [
         'room_type_id' => $deluxe, 'hours' => 2, 'guest_name' => 'Carlo Dumandan', 'idempotency_key' => (string) Str::uuid(),
     ])->assertStatus(422)->assertJsonStructure(['code', 'message']);
+});
+
+it('signs a device out of the app when the admin resets the password or deactivates the account', function (): void {
+    $admin = Hotel::user('ramil.ortega');
+    $dodong = Hotel::user('dodong.lumayag');
+    $dodong->createToken('phone', ['housekeeper']);
+    app(ResetUserPassword::class)->handle($admin, Hotel::branch()->id, $dodong->id);
+    expect($dodong->tokens()->count())->toBe(0);
+
+    $dodong->createToken('phone', ['housekeeper']);
+    app(SetUserActive::class)->handle($admin, Hotel::branch()->id, $dodong->id, false);
+    expect($dodong->tokens()->count())->toBe(0);
 });

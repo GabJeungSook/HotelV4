@@ -21,6 +21,7 @@ enum ApprovalAction: string
     case ReasonRequiresManager = 'reason_requires_manager';
     case CancelHallBooking = 'cancel_hall_booking';
     case RedoCount = 'redo_count';
+    case NonCashRefund = 'non_cash_refund';
 
     public function label(): string
     {
@@ -39,6 +40,7 @@ enum ApprovalAction: string
             self::ReasonRequiresManager => 'Reason needs a manager',
             self::CancelHallBooking => 'Cancel hall booking',
             self::RedoCount => 'Redo cash count',
+            self::NonCashRefund => 'Cash refund of a GCash/card deposit',
         };
     }
 }

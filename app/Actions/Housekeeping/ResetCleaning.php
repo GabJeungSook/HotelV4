@@ -9,6 +9,7 @@ use App\Enums\RoomStatus;
 use App\Enums\RoomStatusReason;
 use App\Exceptions\ActionRefused;
 use App\Models\AuditLog;
+use App\Models\Branch;
 use App\Models\CleaningTask;
 use App\Models\Room;
 use App\Models\User;
@@ -48,8 +49,10 @@ final class ResetCleaning
                 'stay_id' => $locked->stay_id,
                 'trigger_kind' => $locked->trigger_kind,
                 'status' => CleaningStatus::Queued,
-                'queued_at' => $locked->queued_at,
-                'due_at' => $locked->due_at,
+                'queued_at' => $locked->queued_at, // keeps its place in the queue
+                // A fresh deadline from the reset (Gab, 2026-12-01): whoever takes over a stuck
+                // clean is late (and penalised) only if they are late themselves.
+                'due_at' => $this->clock->now()->addMinutes(Branch::query()->withoutGlobalScopes()->findOrFail($locked->branch_id)->cleaning_deadline_minutes),
             ]);
 
             $this->rooms->transition($room, RoomStatus::Uncleaned, RoomStatusReason::Admin, by: $by);

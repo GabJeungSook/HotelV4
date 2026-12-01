@@ -16,6 +16,8 @@ const props = defineProps<{
     stay: { id: number; code: string; guest_name: string; room: string | null; type: string; checked_in_at: string | null; expected_checkout_at: string | null };
     slip: {
         header: string;
+        /** The branch prints slips automatically; off, the desk presses Print. */
+        auto_print?: boolean;
         deposit_name: string;
         lines: { label: string; amount: number }[];
         deposit: number | null;
@@ -72,7 +74,11 @@ function printSlip(): void {
     void log.print(route('stays.print', props.stay.id), { document: 'checkin_slip' });
 }
 
-onMounted(() => setTimeout(printSlip, 300));
+onMounted(() => {
+    if (props.slip.auto_print !== false) {
+        setTimeout(printSlip, 300);
+    }
+});
 </script>
 
 <template>
@@ -81,7 +87,7 @@ onMounted(() => setTimeout(printSlip, 300));
         <div class="grid grid-cols-[minmax(0,340px)_220px] gap-6 max-[700px]:grid-cols-1">
             <Slip :header="slip.header" title="CHECK-IN SLIP" :sections="sections" :footer="footer" :reprint="log.reprint.value" />
             <div class="no-print flex flex-col gap-2">
-                <UButton block icon="i-solar-printer-2-bold-duotone" label="Print again" :loading="log.printing.value" @click="printSlip" />
+                <UButton block icon="i-solar-printer-2-bold-duotone" :label="slip.auto_print === false && !log.reprint.value ? 'Print slip' : 'Print again'" :loading="log.printing.value" @click="printSlip" />
                 <UAlert v-if="log.error.value" color="error" variant="subtle" :description="log.error.value" />
                 <UButton block color="neutral" variant="outline" label="Open guest account" @click="router.visit(route('stays.show', stay.id))" />
                 <UButton block color="neutral" variant="ghost" label="Back to room board" @click="router.visit(route('board'))" />

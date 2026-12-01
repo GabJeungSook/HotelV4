@@ -14,7 +14,8 @@ export interface SharedShift {
     overdue: boolean;
     stale: boolean;
     closing_by: string | null;
-    members: { id: number; name: string }[];
+    /** Left out when a page sends its own `shift` prop (Join), which overrides this shared one. */
+    members?: { id: number; name: string }[];
 }
 
 export interface NotificationItem {

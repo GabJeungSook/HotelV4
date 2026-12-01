@@ -293,7 +293,7 @@
             <p class="muted">No room was cleaned during this shift.</p>
         @else
             <table class="data">
-                <thead><tr><th>Housekeeper</th><th>Floors</th><th class="r">Cleans</th><th class="r">Average</th><th class="r">Late</th></tr></thead>
+                <thead><tr><th>Housekeeper</th><th>Floors</th><th class="r">Cleans</th><th class="r">Average</th><th class="r">Late</th><th class="r">Penalty</th></tr></thead>
                 <tbody>
                     @foreach ($hk['people'] as $p)
                         <tr>
@@ -302,12 +302,16 @@
                             <td class="r num">{{ $p['cleans'] }}</td>
                             <td class="r num">{{ $p['average_minutes'] }} min</td>
                             <td class="r num {{ $p['late'] ? 'bad' : '' }}">{{ $p['late'] }}</td>
+                            <td class="r num {{ ($p['penalty'] ?? 0) > 0 ? 'bad' : 'muted' }}">{{ ($p['penalty'] ?? 0) > 0 ? $money($p['penalty'], false) : '—' }}</td>
                         </tr>
                         @if (! empty($p['rooms']))
-                            <tr><td colspan="5" class="roomlist">@foreach ($p['rooms'] as $room)<span><b class="{{ $room['late'] ? 'bad' : '' }}">{{ $room['room'] }}</b> <span class="muted">{{ $time($room['ready']) }}</span></span>@endforeach</td></tr>
+                            <tr><td colspan="6" class="roomlist">@foreach ($p['rooms'] as $room)<span><b class="{{ $room['late'] ? 'bad' : '' }}">{{ $room['room'] }}</b> <span class="muted">{{ $time($room['ready']) }}</span></span>@endforeach</td></tr>
                         @endif
                     @endforeach
                 </tbody>
+                @if (($hk['total']['penalty'] ?? 0) > 0)
+                    <tfoot><tr><td colspan="5">Penalties this shift</td><td class="r num bad">{{ $money($hk['total']['penalty'], false) }}</td></tr></tfoot>
+                @endif
             </table>
         @endif
     </div>

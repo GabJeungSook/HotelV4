@@ -26,6 +26,8 @@ Route::middleware(['auth', 'pin.set', 'role:frontdesk,supervisor'])->group(funct
     Route::middleware('shift.member')->group(function (): void {
         Route::get('/today', [TodayController::class, 'index'])->name('today');
         Route::get('/board', [BoardController::class, 'index'])->name('board');
+        // The kiosk QR (30) read by a USB scanner on any front desk screen.
+        Route::get('/holds/scan', [BoardController::class, 'scan'])->name('holds.scan');
 
         // Shift cash (21) and the close guide (22–25), APP_FLOW §4.15–4.16.
         Route::get('/shift', [ShiftController::class, 'show'])->name('shift.show');

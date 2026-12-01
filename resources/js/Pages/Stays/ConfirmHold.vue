@@ -43,6 +43,7 @@ const props = defineProps<{
     hold: Hold;
     lines: { label: string; amount: number }[];
     total: number | null;
+    auto_print?: boolean;
     missing: string | null;
     methods: { value: string; label: string; needs_reference: boolean }[];
     now: string;
@@ -188,7 +189,7 @@ async function release(): Promise<void> {
                     <UInput v-model="form.reference_no" class="w-full" autocomplete="off" :disabled="expired" />
                 </UFormField>
                 <div class="mt-5 flex gap-2">
-                    <UButton type="submit" class="flex-1 justify-center" size="xl" label="Check in and print slip" :disabled="!ready" :loading="form.processing" />
+                    <UButton type="submit" class="flex-1 justify-center" size="xl" :label="auto_print === false ? 'Check in' : 'Check in and print slip'" :disabled="!ready" :loading="form.processing" />
                     <UButton v-if="!expired" size="xl" color="neutral" variant="outline" label="Release" @click="release" />
                     <UButton v-else size="xl" color="neutral" variant="outline" label="Back to room board" @click="router.visit(route('board'))" />
                 </div>

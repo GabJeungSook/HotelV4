@@ -115,6 +115,13 @@ final class CheckInGuest
 
         // Lock order: shift → room → branch counter (DATABASE_SCHEMA §8).
         $shift = $this->currentShift->forPayment($room->branch_id);
+
+        // A double-tapped submit waits here on the shift lock while the first one commits; look
+        // again, so it returns the first result instead of failing on the room it just took.
+        if (($again = $this->replay($idempotencyKey)) !== null) {
+            return $again;
+        }
+
         $locked = $this->lockAvailableRoom($room);
 
         $branch = Branch::query()->findOrFail($locked->branch_id);
@@ -174,6 +181,13 @@ final class CheckInGuest
     ): Stay {
         // Lock order: shift → room → stay → branch (DATABASE_SCHEMA §8).
         $shift = $this->currentShift->forPayment($room->branch_id);
+
+        // A double-tapped submit waits here on the shift lock while the first one commits; look
+        // again, so it returns the first result instead of failing on the room it just took.
+        if (($again = $this->replay($idempotencyKey)) !== null) {
+            return $again;
+        }
+
         $locked = $this->lockAvailableRoom($room);
         $stay = Stay::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($reservation->id);
 

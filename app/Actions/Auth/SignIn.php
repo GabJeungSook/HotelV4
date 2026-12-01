@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Enums\BranchStatus;
 use App\Exceptions\SignInRefused;
+use App\Models\Branch;
 use App\Models\User;
 use App\Support\Clock;
 use Illuminate\Support\Facades\Hash;
@@ -50,6 +52,11 @@ final class SignIn
 
         if (! $user->is_active) {
             throw SignInRefused::inactive();
+        }
+
+        // An inactive branch is fully stopped (Gab, 2026-12-01); the owner has no branch.
+        if ($user->branch_id !== null && Branch::query()->withoutGlobalScopes()->whereKey($user->branch_id)->value('status') === BranchStatus::Inactive) {
+            throw SignInRefused::branchInactive();
         }
 
         User::query()->whereKey($user->id)->update(['failed_logins' => 0, 'locked_until' => null, 'last_seen_at' => $now]);

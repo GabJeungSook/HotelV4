@@ -99,6 +99,7 @@ final class StayScreenQuery
             'options' => $options,
             'deposit' => ['name' => $branch->deposit_name, 'amount' => $branch->deposit_enabled ? $branch->deposit_amount?->centavos() ?? 0 : 0],
             'discounts' => array_values($discounts->map(fn (Discount $d): array => ['id' => $d->id, 'name' => $d->name])->all()),
+            'auto_print' => $branch->auto_print_slips,
             'methods' => $this->methods($branch, false),
             'now' => $now->toIso8601String(),
             'reservation' => $reservation === null ? null : $this->reservationInfo($reservation),
@@ -500,7 +501,7 @@ final class StayScreenQuery
      * @param  array<int, int>  $damages  product id → quantity
      * @return array<string, mixed>
      */
-    public function checkout(Stay $stay, ?bool $keyReturned = null, ?bool $remoteReturned = null, array $damages = []): array
+    public function checkout(Stay $stay, ?bool $keyReturned = null, ?bool $remoteReturned = null, array $damages = [], ?User $viewer = null): array
     {
         $branch = Branch::query()->findOrFail($stay->branch_id);
         $header = $this->header($stay);
@@ -554,7 +555,10 @@ final class StayScreenQuery
                 'deposit_name' => $branch->deposit_name,
                 'less_damages' => $covered->centavos(),
                 'return' => $key->plus($guest)->minus($covered)->centavos(),
+                // Of what goes back, how much came in by GCash/card: needs a supervisor PIN.
+                'noncash_refund' => $this->stays->nonCashDepositHeld($stay->id)->min($key->plus($guest)->minus($covered))->centavos(),
             ],
+            'approvers' => $viewer === null ? [] : $this->approvers($stay->branch_id, $viewer),
             'methods' => $this->methods($branch, false),
         ];
     }
@@ -614,6 +618,7 @@ final class StayScreenQuery
 
         return [
             'header' => $branch->slip_header,
+            'auto_print' => $branch->auto_print_slips,
             'deposit_name' => $branch->deposit_name,
             'paid_ahead' => $paidAhead > 0 ? $paidAhead : null,
             'lines' => array_values($lines->map(fn (FolioLine $l): array => ['label' => $l->kind === LineKind::Room ? 'Room '.$this->optionLabel($stay) : $l->description, 'amount' => $l->amount?->centavos() ?? 0])->all()),

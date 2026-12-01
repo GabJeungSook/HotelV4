@@ -103,7 +103,12 @@ final class SaveUser
         ];
         [$old, $new] = AuditTrail::diff($before, $after);
 
+        $roleChanged = $user->role !== $role;
         $user->update(['name' => $name, 'username' => $username, 'role' => $role]);
+
+        if ($roleChanged) {
+            $user->tokens()->delete(); // a device token was issued for the old role
+        }
         $user->floors()->sync($floorIds);
 
         if ($new !== []) {

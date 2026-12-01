@@ -57,10 +57,14 @@ final class StayLedger
         ?string $reversalReason = null,
         ?int $approvalId = null,
         ?string $idempotencyKey = null,
+        ?int $extensionHours = null,
+        ?int $cycleHoursBefore = null,
     ): FolioLine {
         $now = $this->clock->now();
 
         return FolioLine::query()->create([
+            'extension_hours' => $extensionHours,
+            'cycle_hours_before' => $cycleHoursBefore,
             'branch_id' => $stay->branch_id,
             'shift_session_id' => $shift->id,
             'stay_id' => $stay->id,

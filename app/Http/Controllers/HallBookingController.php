@@ -13,6 +13,9 @@ use App\Enums\PaymentMethod;
 use App\Exceptions\ActionRefused;
 use App\Http\Middleware\EnsureDeviceKey;
 use App\Http\Requests\HallBookingRequest;
+use App\Http\Requests\HallCancelRequest;
+use App\Http\Requests\HallCompleteRequest;
+use App\Http\Requests\HallDepositRequest;
 use App\Models\Branch;
 use App\Models\HallBooking;
 use App\Models\User;
@@ -61,7 +64,7 @@ final class HallBookingController extends Controller
         return redirect()->route('halls.index');
     }
 
-    public function deposit(Request $request, AddHallDeposit $add, HallBooking $booking): RedirectResponse
+    public function deposit(HallDepositRequest $request, AddHallDeposit $add, HallBooking $booking): RedirectResponse
     {
         $add->handle(
             $this->user($request), $booking, PaymentMethod::from($request->string('method')->toString()),
@@ -75,7 +78,7 @@ final class HallBookingController extends Controller
         return redirect()->route('halls.index');
     }
 
-    public function complete(Request $request, CompleteHallBooking $complete, HallBooking $booking): RedirectResponse
+    public function complete(HallCompleteRequest $request, CompleteHallBooking $complete, HallBooking $booking): RedirectResponse
     {
         $given = $request->integer('amount');
 
@@ -91,7 +94,7 @@ final class HallBookingController extends Controller
         return redirect()->route('halls.index');
     }
 
-    public function cancel(Request $request, CancelHallBooking $cancel, HallBooking $booking): RedirectResponse
+    public function cancel(HallCancelRequest $request, CancelHallBooking $cancel, HallBooking $booking): RedirectResponse
     {
         $approver = User::query()->where('is_active', true)->find($request->integer('approver_id'))
             ?? throw ActionRefused::because('Choose who approves.');

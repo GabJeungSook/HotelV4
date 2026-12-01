@@ -222,3 +222,25 @@ it('shows a front desk payment on the branch and owner dashboards after the next
     expect(collect($gcash($owner, '/owner')['charts']['methods'])->firstWhere('method', 'gcash')['amount'])->toBe($due->centavos());
     expect(collect($gcash($admin, '/dashboard')['overview']['methods'])->firstWhere('method', 'gcash')['amount'])->toBe($due->centavos());
 });
+
+it('hides live sales from a supervisor who took money on the open shift, as reports do (rule 9)', function (): void {
+    summaryDay(Hotel::branch()->id, '2026-11-09', ['net_sales_amount' => 120000]);
+    summaryDay(Hotel::branch()->id, '2026-11-10', ['net_sales_amount' => 300000]);
+    $supervisor = Hotel::supervisor();
+
+    // Before taking any money the supervisor sees today's sales.
+    Hotel::openShift();
+    $this->actingAs($supervisor)->get('/dashboard')->assertInertia(fn (Assert $page) => $page->where('blind', false)
+        ->loadDeferredProps('kpis', fn (Assert $reload) => $reload->where('kpis.totals.sales', 300000)));
+
+    Hotel::checkIn('105', 6, by: $supervisor);
+
+    $this->actingAs($supervisor)->get('/dashboard')->assertInertia(fn (Assert $page) => $page->where('blind', true)
+        ->loadDeferredProps('kpis', fn (Assert $reload) => $reload->where('kpis.totals.sales', null)->where('kpis.totals.change', null))
+        ->loadDeferredProps('overview', fn (Assert $reload) => $reload->where('overview', [])));
+
+    // Stats stop at yesterday for them; the admin still sees today.
+    $this->actingAs($supervisor)->get('/stats?from=2026-11-01&to=2026-11-10')->assertInertia(fn (Assert $page) => $page->where('blind', true)->where('to', '2026-11-09')
+        ->loadDeferredProps('cards', fn (Assert $reload) => $reload->where('totals.sales', 120000)));
+    $this->actingAs(Hotel::user('ramil.ortega'))->get('/dashboard')->assertInertia(fn (Assert $page) => $page->where('blind', false));
+});

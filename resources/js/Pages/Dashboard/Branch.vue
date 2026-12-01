@@ -32,8 +32,10 @@ const props = defineProps<{
     filters: { week: string | null; desk: number | null; band: string | null };
     branch: { id: number; name: string; status: string };
     polling: number;
+    /** A supervisor who took money on the open shift sees no sales until it closes (rule 9). */
+    blind?: boolean;
     kpis?: {
-        totals: { period: string; compared_with: string; sales: number; previous: number | null; change: number | null; checkins: number; checkouts: number; from_last_night: number | null };
+        totals: { period: string; compared_with: string; sales: number | null; previous: number | null; change: number | null; checkins: number; checkouts: number; from_last_night: number | null };
         rooms: { total: number; occupied: number };
         at: string;
     };
@@ -107,7 +109,9 @@ const cards = computed<StatCardProps[]>(() => {
     const since = t.from_last_night === null ? null : k.rooms.occupied - t.from_last_night;
 
     return [
-        {
+        t.sales === null
+            ? { label: `Sales ${t.period}`, value: '—', sub: 'Shows after your shift closes' }
+            : {
             label: `Sales ${t.period}`,
             value: formatMoney(t.sales, 'whole'),
             ...changeCard(t.change, t.compared_with, t.previous === null ? undefined : `vs ${formatMoney(t.previous, 'whole')} ${t.compared_with.replace(/^vs /, '')}`),
@@ -171,7 +175,11 @@ const weekLabel = computed(() => (props.calendar ? formatDateRange(`${props.cale
                 </section>
 
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <SalesOverview :overview="overview" title="Sales overview">
+                    <section v-if="blind" class="rounded-card border border-default bg-default px-5 py-[18px]" data-test="dashboard-blind">
+                        <h2 class="text-[14.5px] leading-[1.3] font-semibold text-highlighted">Sales overview</h2>
+                        <p class="mt-2 text-sm text-muted">You took money on the open shift, so sales stay hidden until it closes. That keeps your cash count blind.</p>
+                    </section>
+                    <SalesOverview v-else :overview="overview" title="Sales overview">
                         <template #control>
                             <FilterSelect
                                 v-model="overviewPeriod"

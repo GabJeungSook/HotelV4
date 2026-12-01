@@ -59,6 +59,23 @@ final class ShiftCalendar
     }
 
     /**
+     * The period a new shift opens as, at `now`, after the one that closed: the following period
+     * (so a late handover keeps its date — a PM shift taken over at 12:10 AM is still the PM shift
+     * of the day before, TRD §4.6), unless that period has already ended, as after a gap of days
+     * with the old shift left open. Then it is the period running now: opening an already-ended
+     * period would be stale at once and refuse payments, forcing a chain of empty shifts.
+     *
+     * @param  list<ShiftDefinition>  $definitions  active definitions of the branch
+     * @return array{0: ShiftDefinition, 1: string}
+     */
+    public function nextAt(array $definitions, int $lastDefinitionId, string $lastBusinessDate, CarbonImmutable $now): array
+    {
+        [$definition, $date] = $this->following($definitions, $lastDefinitionId, $lastBusinessDate);
+
+        return $now->lessThan($this->definedEnd($definition, $date)) ? [$definition, $date] : $this->containing($definitions, $now);
+    }
+
+    /**
      * The period running at a moment, used when no shift has ever been closed.
      *
      * @param  list<ShiftDefinition>  $definitions
