@@ -14,14 +14,16 @@ import BackOfficeLayout from '@/Layouts/BackOfficeLayout.vue';
 const props = defineProps<{
     branch: { id: number; name: string };
     check: { date: string; checked: boolean; differences: Difference[] };
+    /** The shift "Z-report" opens: the last closed one, else the open shift as a preview, else none (the list). */
     latest_shift_id: number | null;
+    latest_is_preview: boolean;
     today: string;
 }>();
 
 const cards = computed(() => [
     { title: 'Shift reports', text: 'Cash, sales and over/short for each shift', href: route('reports.shifts'), icon: 'i-solar-banknote-2-bold-duotone', tile: 'bg-primary-50 text-primary' },
     { title: 'Daily sales', text: 'Sales by category, by day, week or month', href: route('reports.daily'), icon: 'i-solar-chart-2-bold-duotone', tile: 'bg-info-50 text-info' },
-    { title: 'Z-report', text: 'Per-room chart and floor totals for one shift', href: props.latest_shift_id ? route('reports.z', props.latest_shift_id) : route('reports.shifts'), icon: 'i-solar-list-bold-duotone', tile: 'bg-violet-50 text-violet' },
+    { title: 'Z-report', text: props.latest_is_preview ? 'No shift closed yet. Opens a preview of the open shift' : 'Per-room chart and floor totals for one shift', href: props.latest_shift_id ? route('reports.z', props.latest_shift_id) : route('reports.shifts'), icon: 'i-solar-list-bold-duotone', tile: 'bg-violet-50 text-violet' },
     { title: 'Occupancy & guests', text: 'Check-ins, check-outs, extensions, transfers', href: route('reports.occupancy'), icon: 'i-solar-bed-bold-duotone', tile: 'bg-ok-50 text-ok' },
     { title: 'Guest movements', text: 'A log of arrivals, departures, extensions, transfers + guest mix', href: route('reports.guests'), icon: 'i-solar-users-group-rounded-bold-duotone', tile: 'bg-teal-50 text-teal' },
     { title: 'Housekeeping', text: 'Cleans, time taken, late rooms', href: route('reports.housekeeping'), icon: 'i-solar-broom-bold-duotone', tile: 'bg-clay-50 text-clay' },

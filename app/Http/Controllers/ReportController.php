@@ -57,12 +57,13 @@ final class ReportController extends Controller
     public function index(ReportRequest $request): Response
     {
         $branch = $this->branch($request);
-        $latest = ShiftSession::query()->withoutGlobalScopes()->where('branch_id', $branch->id)->where('status', ShiftStatus::Closed)->orderByDesc('z_no')->value('id');
+        $latest = $this->zTarget($request, $branch);
 
         return Inertia::render('Reports/Hub', [
             'branch' => ['id' => $branch->id, 'name' => $branch->name],
             'check' => $this->screens->check($branch->id, $this->clock->local()->subDay()->toDateString()),
-            'latest_shift_id' => $latest,
+            'latest_shift_id' => $latest['id'],
+            'latest_is_preview' => $latest['preview'],
             'today' => $this->clock->localDate(),
         ]);
     }
@@ -97,13 +98,38 @@ final class ReportController extends Controller
         ]);
     }
 
-    /** "Z-report" in the menu: the Z paper of the last closed shift, or the list when none. */
+    /** "Z-report" in the menu: the Z paper of the last closed shift, else the open shift's preview, else the list. */
     public function zLatest(ReportRequest $request): RedirectResponse
     {
-        $branch = $this->branch($request);
-        $id = ShiftSession::query()->withoutGlobalScopes()->where('branch_id', $branch->id)->where('status', ShiftStatus::Closed)->orderByDesc('z_no')->value('id');
+        $id = $this->zTarget($request, $this->branch($request))['id'];
 
         return $id === null ? redirect()->route('reports.shifts') : redirect()->route('reports.z', $id);
+    }
+
+    /**
+     * Which shift "Z-report" opens: the last closed shift; with none closed yet, the open shift as
+     * a preview — unless this reader may not see that preview (a supervisor who recorded money on
+     * it, rule 9); else none, and the caller shows the shifts list.
+     *
+     * @return array{id: int|null, preview: bool}
+     */
+    private function zTarget(Request $request, Branch $branch): array
+    {
+        $shifts = ShiftSession::query()->withoutGlobalScopes()->where('branch_id', $branch->id);
+        $closed = (clone $shifts)->where('status', ShiftStatus::Closed)->orderByDesc('z_no')->value('id');
+
+        if ($closed !== null) {
+            return ['id' => (int) $closed, 'preview' => false];
+        }
+
+        $open = (clone $shifts)->where('status', '!=', ShiftStatus::Closed)->orderByDesc('id')->first();
+        $user = $this->user($request);
+
+        if ($open === null || ($user->role === Role::Supervisor && self::recordedMoney($open, $user))) {
+            return ['id' => null, 'preview' => false];
+        }
+
+        return ['id' => $open->id, 'preview' => true];
     }
 
     /** Shift report (37), or its CSV. */

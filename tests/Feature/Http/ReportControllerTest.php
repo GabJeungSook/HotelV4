@@ -32,7 +32,8 @@ it('shows the report hub with the check of the previous business day', function 
         ->where('check.date', '2026-11-11')
         ->where('check.checked', true)
         ->where('check.differences', [])
-        ->where('latest_shift_id', $this->am->id));
+        ->where('latest_shift_id', $this->am->id)
+        ->where('latest_is_preview', false));
 });
 
 it('lists the shifts with their Z numbers and frozen net sales', function (): void {
