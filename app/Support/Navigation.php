@@ -55,6 +55,7 @@ final class Navigation
             ]],
             ['layout' => 'frontdesk', 'heading' => 'Shift', 'items' => [
                 ['key' => 'shift', 'label' => 'Shift cash', 'route' => 'shift.show', 'icon' => 'i-solar-banknote-2-bold-duotone', 'roles' => self::FRONT],
+                ['key' => 'shift-so-far', 'label' => 'Shift so far', 'route' => 'shift.so-far', 'icon' => 'i-solar-clipboard-list-bold-duotone', 'roles' => self::FRONT, 'subtitle' => 'Guests and transactions this shift'],
             ]],
             ['layout' => 'owner', 'heading' => 'Overview', 'items' => [
                 ['key' => 'owner', 'label' => 'Dashboard', 'route' => 'owner.dashboard', 'icon' => 'i-solar-chart-2-bold-duotone', 'roles' => [Role::Owner]],

@@ -59,6 +59,7 @@ final class BranchSettingsRequest extends FormRequest
             'max_frontdesks_per_shift' => ['sometimes', 'required', 'integer', 'between:1,10'],
             'shift_overdue_warn_minutes' => $minutes,
             'shift_stale_block_minutes' => $minutes,
+            'desk_sees_sales' => $flag,
             // modules
             'kiosk_enabled' => $flag,
             'kiosk_hold_minutes' => ['sometimes', 'required', 'integer', 'between:1,120'],

@@ -25,12 +25,14 @@ use App\Http\Requests\CashMovementRequest;
 use App\Http\Requests\CloseShiftRequest;
 use App\Http\Requests\OpenShiftRequest;
 use App\Http\Requests\VoidCashMovementRequest;
+use App\Models\Branch;
 use App\Models\ExpenseCategory;
 use App\Models\Reason;
 use App\Models\ShiftSession;
 use App\Models\User;
 use App\Queries\ShiftQuery;
 use App\Queries\ShiftScreenQuery;
+use App\Queries\ShiftSoFarQuery;
 use App\Queries\StayScreenQuery;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
@@ -107,6 +109,21 @@ final class ShiftController extends Controller
         $user = $this->user($request);
 
         return Inertia::render('Shift/Cash', $screens->cash($this->openShift($user), $user));
+    }
+
+    /**
+     * "Shift so far" (Gab, 2026-12-02): counts and each guest's items for the open shift, for
+     * when a supervisor asks. Pesos only where the branch shows sales to the desk.
+     */
+    public function soFar(Request $request, ShiftSoFarQuery $query): Response
+    {
+        $shift = $this->openShift($this->user($request));
+
+        return Inertia::render('Shift/SoFar', [
+            ...$query->for($shift, Branch::query()->findOrFail($shift->branch_id)),
+            'period' => $shift->period_name,
+            'opened_at' => $shift->opened_at->toIso8601String(),
+        ]);
     }
 
     public function movement(CashMovementRequest $request, RecordCashMovement $record): RedirectResponse

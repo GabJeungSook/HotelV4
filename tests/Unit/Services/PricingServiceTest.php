@@ -291,6 +291,15 @@ it('throws RateNotFound when an extension rate is missing', function (): void {
     $this->pricing->quoteExtension(card(), DELUXE, StayKind::Hourly, 12, 2);
 })->throws(RateNotFound::class, 'There is no rate for a 2-hour extension.');
 
+it('says "an" before an hour count that is said with a vowel sound', function (int $hours, string $message): void {
+    expect(fn () => $this->pricing->quoteExtension(card(), DELUXE, StayKind::Hourly, 0, $hours))->toThrow(RateNotFound::class, $message);
+})->with([
+    [18, 'There is no rate for an 18-hour extension.'],
+    [8, 'There is no rate for an 8-hour extension.'],
+    [11, 'There is no rate for an 11-hour extension.'],
+    [2, 'There is no rate for a 2-hour extension.'],
+]);
+
 it('throws RateNotFound when the regular rate for the overflow is missing', function (): void {
     // Suite: 6 hours used + 24 crosses the cycle; the 6-hour overflow needs Suite 6 h (exists),
     // but 18 used + 24 needs the 18-hour Suite rate, which is missing.

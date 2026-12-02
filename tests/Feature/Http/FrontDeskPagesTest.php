@@ -230,6 +230,7 @@ it('builds the navigation on the server from the role and the pages that exist',
         ]],
         ['heading' => 'Shift', 'items' => [
             ['key' => 'shift', 'label' => 'Shift cash', 'route' => '/shift', 'icon' => 'i-solar-banknote-2-bold-duotone', 'subtitle' => null],
+            ['key' => 'shift-so-far', 'label' => 'Shift so far', 'route' => '/shift/so-far', 'icon' => 'i-solar-clipboard-list-bold-duotone', 'subtitle' => 'Guests and transactions this shift'],
         ]],
     ]);
 

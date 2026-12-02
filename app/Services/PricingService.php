@@ -278,7 +278,10 @@ final class PricingService
 
     private function extension(RateCard $card, int $hours): Money
     {
-        return $card->extensionRate($hours) ?? throw RateNotFound::for("a {$hours}-hour extension");
+        // "an 8-hour", "an 11-hour", "an 18-hour": the article follows how the number is said.
+        $article = preg_match('/^(8|11|18)(\d{2})*$|^8/', (string) $hours) === 1 ? 'an' : 'a';
+
+        return $card->extensionRate($hours) ?? throw RateNotFound::for("{$article} {$hours}-hour extension");
     }
 
     /**

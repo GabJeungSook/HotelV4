@@ -31,6 +31,7 @@ Route::middleware(['auth', 'pin.set', 'role:frontdesk,supervisor'])->group(funct
 
         // Shift cash (21) and the close guide (22–25), APP_FLOW §4.15–4.16.
         Route::get('/shift', [ShiftController::class, 'show'])->name('shift.show');
+        Route::get('/shift/so-far', [ShiftController::class, 'soFar'])->name('shift.so-far');
         Route::post('/shift/movements', [ShiftController::class, 'movement'])->name('shift.movement');
         Route::post('/shift/movements/{movement}/void', [ShiftController::class, 'voidMovement'])->whereNumber('movement')->name('shift.movement.void');
         Route::get('/shift/close', [ShiftController::class, 'close'])->name('shift.close');

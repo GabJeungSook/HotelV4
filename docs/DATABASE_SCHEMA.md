@@ -166,6 +166,7 @@ CREATE TABLE branches (
   cleaning_target_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 15,
   cleaning_urgent_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 120,
   house_rules TEXT NULL,
+  desk_sees_sales TINYINT(1) NOT NULL DEFAULT 0,   -- on: the desk's Shift so far page shows sales charged (2026-12-02)
   auto_print_slips TINYINT(1) NOT NULL DEFAULT 1,  -- off: the slip page waits for Print (2026-12-01)
   next_stay_number INT UNSIGNED NOT NULL DEFAULT 1,
   next_pos_number INT UNSIGNED NOT NULL DEFAULT 1,
@@ -1320,6 +1321,7 @@ File names use the prefix `2026_11_12_` plus a running number so they sort in de
 | 2026_12_01_000002 | `add_extension_fields_to_folio_lines` | `folio_lines.extension_hours`, `cycle_hours_before`: voiding the latest extension rolls the stay's check-out and cycle back (Gab, 1 Dec 2026) |
 | 2026_12_01_000003 | `add_non_cash_refund_approval` | `approvals.action` adds `non_cash_refund`: a GCash/card deposit handed back in cash needs a supervisor PIN (Gab, 1 Dec 2026) |
 | 2026_12_01_000004 | `create_cash_count_redos_table` | `cash_count_redos`; `cash_counts.shift_session_id` no longer unique — a redone count is kept, never deleted (Gab, 1 Dec 2026) |
+| 2026_12_02_000002 | `add_desk_sees_sales_to_branches` | `branches.desk_sees_sales` (default off): the desk's Shift so far page shows sales charged (Gab, 2 Dec 2026) |
 | 2026_12_02_000001 | `create_chat_tables` | `chat_messages`, `chat_reads`: roomboy ↔ front desk chat (Gab, 2 Dec 2026) |
 | 2026_12_01_000005 | `add_auto_print_slips_to_branches` | `branches.auto_print_slips` (default on): the check-in slip prints by itself or waits for Print (Gab, 1 Dec 2026) |
 

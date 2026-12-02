@@ -242,6 +242,7 @@ final class AdminSetupQuery
                 'max_frontdesks_per_shift' => (int) $branch->max_frontdesks_per_shift,
                 'shift_overdue_warn_minutes' => (int) $branch->shift_overdue_warn_minutes,
                 'shift_stale_block_minutes' => (int) $branch->shift_stale_block_minutes,
+                'desk_sees_sales' => (bool) $branch->desk_sees_sales,
                 'kiosk_enabled' => $branch->kiosk_enabled,
                 'kiosk_hold_minutes' => (int) $branch->kiosk_hold_minutes,
                 'kiosk_checkout_enabled' => $branch->kiosk_checkout_enabled,
