@@ -126,6 +126,7 @@ const keys = [
         <div class="flex min-w-0 flex-1 flex-col">
             <TopBar :crumbs="crumbs" :search-route="searchRoute" @menu="drawer = true">
                 <template #status><slot name="status" /></template>
+                <template #actions><slot name="actions" /></template>
             </TopBar>
             <slot name="bars" />
             <div v-if="header && pageTitle" class="no-print flex items-center gap-3.5 px-7 pt-6 max-md:px-4" data-page-header>

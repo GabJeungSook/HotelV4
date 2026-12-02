@@ -549,6 +549,16 @@ Screens 32 → 33 · Actions `StartCleaning`, `FinishCleaning` · [DATABASE_SCHE
 
 **Reset a stuck cleaning** (screen 49, action `ResetCleaning`\*): writes `cleaning_tasks.status = reset` on the stuck task and a new `queued` task for the same room and stay with the same `queued_at` and `due_at`; room `cleaning → uncleaned`. The actor is recorded in `audit_logs`.
 
+### 4.17b Chat: roomboys and the front desk
+
+Gab, 2026-12-02. No websockets: every screen checks for new messages every `hotel.chat.poll_seconds` (5).
+
+1. **Threads.** "Everyone" (`group`: all housekeepers and the front desk) and one private thread per housekeeper (`hk-{id}`: that housekeeper and the front desk). Any front desk or supervisor on the branch reads and answers every thread.
+2. **Roomboy (app Chat tab, web `/housekeeping/chat`).** Two tabs, Front desk and Everyone. One-tap quick messages (`hotel.chat.quick`: Need towels or linens, Need supplies, Guest is still inside, Found a lost item, Something is broken), an optional room from their floors, and a text box (500 characters). The Chat tab shows the unread count; a message arriving on another tab buzzes the phone with a banner and Open.
+3. **Front desk (every front desk screen).** A chat button in the top bar with the unread count. A new message plays a short chime and shows a toast (sender, room, text) with Reply for 10 seconds. The side panel lists Everyone, then each roomboy by latest message; a thread has the desk's quick answers (`hotel.chat.desk_quick`: On it, Someone is coming up, Thank you) and a text box. Enter sends.
+4. **Read.** A thread open on screen is read up to its newest message (`MarkChatRead`); the badge counts messages from others after that.
+5. **Not in v1.** Photos, and phone notifications while the app is closed (push is phase 3): the roomboy sees messages when the app is open.
+
 ### 4.18 Kiosk: the full guest flow
 
 Screens 27 → 28 → 29 → 30 · Action `HoldRoom` · Service `RoomRotation` · [TRD](TRD.md) §4.8

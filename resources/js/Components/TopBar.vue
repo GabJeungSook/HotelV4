@@ -63,6 +63,7 @@ function search(): void {
             </UInput>
         </form>
         <div class="flex shrink-0 items-center gap-2 max-md:hidden"><slot name="status" /></div>
+        <slot name="actions" />
         <NotificationBell />
     </header>
 </template>

@@ -936,6 +936,41 @@ CREATE TABLE cleaning_tasks (
 - `cleaning_tasks_one_per_cleaner` enforces "finish what you started".
 - `penalty_amount` (OD3): set by FinishCleaning when the clean is late — the room type's 6-hour rate from `PricingService::latePenalty()`, else its shortest hourly rate; null when on time or when the type has no hourly rate. Fixed at finish so a later rate change never alters an old report. A report figure for the housekeeper, not a ledger row.
 
+### 4.14b chat_messages, chat_reads
+
+Roomboy ↔ front desk chat (Gab, 2026-12-02). A branch has a `group` thread (every housekeeper and the front desk) and one `hk-{housekeeper id}` thread per housekeeper (that housekeeper and the front desk). Messages are never edited or deleted.
+
+```sql
+CREATE TABLE chat_messages (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  branch_id BIGINT UNSIGNED NOT NULL,
+  thread VARCHAR(24) NOT NULL,                -- 'group' or 'hk-{housekeeper id}'
+  sender_id BIGINT UNSIGNED NOT NULL,
+  quick VARCHAR(40) NULL,                     -- a quick message key (config hotel.chat.quick / desk_quick)
+  body VARCHAR(500) NULL,                     -- typed text; a quick message may have none
+  room_id BIGINT UNSIGNED NULL,               -- the room it is about, when tagged
+  created_at TIMESTAMP NOT NULL,
+  KEY chat_messages_thread_idx (branch_id, thread, id),
+  CONSTRAINT chat_messages_branch_fk FOREIGN KEY (branch_id) REFERENCES branches(id),
+  CONSTRAINT chat_messages_sender_fk FOREIGN KEY (sender_id) REFERENCES users(id),
+  CONSTRAINT chat_messages_room_fk FOREIGN KEY (room_id) REFERENCES rooms(id)
+);
+
+-- How far each person has read a thread: unread = messages from others after last_read_id.
+CREATE TABLE chat_reads (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  thread VARCHAR(24) NOT NULL,
+  last_read_id BIGINT UNSIGNED NOT NULL,
+  updated_at TIMESTAMP NULL,
+  UNIQUE KEY chat_reads_user_thread_unique (user_id, thread),
+  CONSTRAINT chat_reads_user_fk FOREIGN KEY (user_id) REFERENCES users(id)
+);
+```
+
+- Who sees what (`ChatQuery::canUse`): a housekeeper the group and their own thread; front desk and supervisors every thread of their branch. Other roles none. Off when the branch's housekeeping module is off.
+- `chat_reads` has no `branch_id`: a user belongs to one branch, so (user, thread) finds it.
+
 ### 4.15 approvals, audit_logs
 
 ```sql
@@ -1285,6 +1320,7 @@ File names use the prefix `2026_11_12_` plus a running number so they sort in de
 | 2026_12_01_000002 | `add_extension_fields_to_folio_lines` | `folio_lines.extension_hours`, `cycle_hours_before`: voiding the latest extension rolls the stay's check-out and cycle back (Gab, 1 Dec 2026) |
 | 2026_12_01_000003 | `add_non_cash_refund_approval` | `approvals.action` adds `non_cash_refund`: a GCash/card deposit handed back in cash needs a supervisor PIN (Gab, 1 Dec 2026) |
 | 2026_12_01_000004 | `create_cash_count_redos_table` | `cash_count_redos`; `cash_counts.shift_session_id` no longer unique — a redone count is kept, never deleted (Gab, 1 Dec 2026) |
+| 2026_12_02_000001 | `create_chat_tables` | `chat_messages`, `chat_reads`: roomboy ↔ front desk chat (Gab, 2 Dec 2026) |
 | 2026_12_01_000005 | `add_auto_print_slips_to_branches` | `branches.auto_print_slips` (default on): the check-in slip prints by itself or waits for Print (Gab, 1 Dec 2026) |
 
 Generated columns and CHECK constraints are added with `DB::statement()` inside the migration, because the schema builder cannot express them.

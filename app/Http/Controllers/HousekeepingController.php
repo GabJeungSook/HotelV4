@@ -86,6 +86,14 @@ final class HousekeepingController extends Controller
         return redirect()->route('housekeeping.index');
     }
 
+    /** Chat with the front desk: the threads load from routes/chat.php. */
+    public function chat(): Response
+    {
+        Gate::authorize('viewAny', CleaningTask::class);
+
+        return Inertia::render('Housekeeping/Chat', ['poll' => (int) config('hotel.chat.poll_seconds', 5)]);
+    }
+
     public function history(Request $request): Response
     {
         Gate::authorize('viewAny', CleaningTask::class);

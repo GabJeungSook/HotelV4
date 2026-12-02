@@ -21,6 +21,7 @@ Route::get('/', [WelcomeController::class, 'index'])->name('welcome');
 require __DIR__.'/auth.php';
 require __DIR__.'/frontdesk.php';
 require __DIR__.'/housekeeping.php';
+require __DIR__.'/chat.php';
 require __DIR__.'/kiosk.php';
 require __DIR__.'/reports.php';
 require __DIR__.'/admin.php';

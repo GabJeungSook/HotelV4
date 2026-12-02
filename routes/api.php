@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\HousekeepingController;
 use App\Http\Controllers\Api\KioskController;
+use App\Http\Controllers\ChatController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -27,6 +28,15 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/tasks/{task}', [HousekeepingController::class, 'show'])->whereNumber('task')->name('api.housekeeping.show');
         Route::post('/tasks/{task}/undo', [HousekeepingController::class, 'undo'])->whereNumber('task')->name('api.housekeeping.undo');
         Route::post('/tasks/{task}/finish', [HousekeepingController::class, 'finish'])->whereNumber('task')->name('api.housekeeping.finish');
+    });
+
+    // Roomboy ↔ front desk chat (Gab, 2026-12-02): the same JSON as the web.
+    Route::middleware(['role:housekeeper', 'module:housekeeping_enabled'])->prefix('chat')->group(function (): void {
+        Route::get('/summary', [ChatController::class, 'summary'])->name('api.chat.summary');
+        Route::get('/threads', [ChatController::class, 'threads'])->name('api.chat.threads');
+        Route::get('/threads/{thread}', [ChatController::class, 'messages'])->where('thread', 'group|hk-\d+')->name('api.chat.messages');
+        Route::post('/threads/{thread}', [ChatController::class, 'send'])->where('thread', 'group|hk-\d+')->name('api.chat.send');
+        Route::post('/threads/{thread}/read', [ChatController::class, 'read'])->where('thread', 'group|hk-\d+')->name('api.chat.read');
     });
 
     // Lobby kiosk tablet.

@@ -90,6 +90,26 @@ return [
         'checklist' => ['Fresh sheets and towels', 'Bathroom', 'Trash', 'Remote and key on the table'],
     ],
 
+    // Roomboy <-> front desk chat (Gab, 2026-12-02): threads `group` and `hk-{housekeeper id}`.
+    // Phones and the desk check for new messages every poll_seconds (no websockets, TRD §2).
+    'chat' => [
+        'poll_seconds' => 5,
+        // One-tap messages from a roomboy; each can be tagged with a room on their floors.
+        'quick' => [
+            'towels' => 'Need towels or linens',
+            'supplies' => 'Need supplies',
+            'guest_inside' => 'Guest is still inside',
+            'lost_item' => 'Found a lost item',
+            'broken' => 'Something is broken',
+        ],
+        // One-tap answers from the front desk.
+        'desk_quick' => [
+            'on_it' => 'On it',
+            'coming_up' => 'Someone is coming up',
+            'thanks' => 'Thank you',
+        ],
+    ],
+
     // Welcome page (59) headline and sub-line (TRD §4.11), text from the mockup.
     'welcome' => [
         'headline' => 'Rest well, by the hour or the night.',

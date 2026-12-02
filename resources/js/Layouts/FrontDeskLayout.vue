@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
+import ChatButton from '@/Components/ChatButton.vue';
 import ConnectionBar from '@/Components/ConnectionBar.vue';
 import OverdueBar from '@/Components/OverdueBar.vue';
 import PinSwitch from '@/Components/PinSwitch.vue';
@@ -118,6 +119,10 @@ function signOut(): void {
             <span v-if="shiftChip && shared.shift?.members?.length" class="mx-0.5 h-4 w-px bg-(--hm-line-strong) max-lg:hidden" aria-hidden="true" />
             <StatusLabel v-if="shiftChip" :tone="shiftChip.tone" :label="shiftChip.label" />
             <UButton v-if="props.shift ? props.shift.closable : canClose" color="neutral" variant="outline" size="sm" label="Close shift" data-close-shift @click="closeShift" />
+        </template>
+        <template #actions>
+            <!-- Chat with the roomboys (Gab, 2026-12-02), where housekeeping is on. -->
+            <ChatButton v-if="shared.auth && shared.branch?.modules?.housekeeping_enabled && !props.shift" />
         </template>
         <template #bars>
             <ConnectionBar />

@@ -65,6 +65,7 @@ arch('operational models use BelongsToBranch')
         'App\Models\StockMovement', 'App\Models\CleaningTask', 'App\Models\Approval', 'App\Models\DayClosing',
         'App\Models\Reason', 'App\Models\PrintLog', 'App\Models\SummaryDay', 'App\Models\DailySummary',
         'App\Models\HourlySalesSummary', 'App\Models\DailyPaymentSummary', 'App\Models\DailyReportLine',
+        'App\Models\ChatMessage',
     ])
     ->toUseTrait('App\Models\Concerns\BelongsToBranch');
 
