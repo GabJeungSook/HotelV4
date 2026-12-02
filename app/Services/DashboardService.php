@@ -328,22 +328,71 @@ final class DashboardService
     /* --------------------------------------------------------- card details */
 
     /**
-     * What a KPI card is made of, opened by clicking it (Gab, 2026-12-02). Sales come from the
-     * summary tables for the period (rule 8); occupancy is live room state; in · out lists the
-     * guests whose check-in or check-out shift falls in the period (bounded, at most 100 each).
+     * What a KPI card is made of, opened by clicking it (Gab, 2026-12-02), for one branch (61) or
+     * several (60). Sales and short/over come from the summary tables for the period (rule 8);
+     * occupancy is live room state; in · out lists the guests whose check-in or check-out shift
+     * falls in the period (bounded, at most 100 each).
      *
+     * @param  array<int, Period>  $periods  branch id → its period
      * @return array<string, mixed>
      */
-    public function breakdown(string $card, int $branchId, Period $p): array
+    public function breakdown(string $card, array $periods): array
     {
-        $periods = [$branchId => $p];
+        $ids = array_keys($periods);
 
         return match ($card) {
             'sales' => $this->salesBreakdown($periods),
-            'occupancy' => $this->occupancyBreakdown($branchId),
-            'inout' => $this->inOutBreakdown($branchId, $p),
+            'occupancy' => $this->occupancyBreakdown($ids),
+            'inout' => count($ids) === 1 ? $this->inOutBreakdown($ids[0], $periods[$ids[0]]) : [],
+            'short' => $this->shortBreakdown($periods),
             default => [],
         };
+    }
+
+    /**
+     * Each branch-day with a short or an over in the period, newest first (never netted).
+     *
+     * @param  array<int, Period>  $periods
+     * @return array<string, mixed>
+     */
+    private function shortBreakdown(array $periods): array
+    {
+        $first = reset($periods) ?: Period::of('today', $this->clock->localDate());
+        $names = Branch::query()->withoutGlobalScopes()->whereIn('id', array_keys($periods))->pluck('name', 'id');
+        $days = $this->rangeQuery('daily_summaries', $periods, 'from', 'to')
+            ->where(fn (Builder $q) => $q->where('short_amount', '>', 0)->orWhere('over_amount', '>', 0))
+            ->orderByDesc('business_date')->orderBy('branch_id')->limit(200)
+            ->get(['branch_id', 'business_date', 'short_amount', 'over_amount'])
+            ->map(fn (object $r): array => [
+                'branch' => (string) ($names[(int) $r->branch_id] ?? ''),
+                'date' => (string) $r->business_date,
+                'short' => (int) $r->short_amount,
+                'over' => (int) $r->over_amount,
+            ])->values()->all();
+        $totals = $this->sum('daily_summaries', $periods, 'from', 'to', ['short' => 'short_amount', 'over' => 'over_amount']);
+
+        return ['card' => 'short', 'period' => $first->words(), 'short' => $totals['short'], 'over' => $totals['over'], 'days' => $days, 'several' => count($periods) > 1];
+    }
+
+    /**
+     * Net sales per branch for the period (only when the card covers several).
+     *
+     * @param  array<int, Period>  $periods
+     * @return list<array{label: string, quantity: int, amount: int}>
+     */
+    private function salesByBranchFor(array $periods): array
+    {
+        if (count($periods) < 2) {
+            return [];
+        }
+
+        $names = Branch::query()->withoutGlobalScopes()->whereIn('id', array_keys($periods))->pluck('name', 'id');
+
+        return $this->rangeQuery('daily_summaries', $periods, 'from', 'to')->groupBy('branch_id')
+            ->selectRaw('branch_id, COALESCE(SUM(checkins), 0) AS n, COALESCE(SUM(net_sales_amount), 0) AS amount')
+            ->orderByDesc('amount')->get()
+            ->map(fn (object $r): array => ['label' => (string) ($names[(int) $r->branch_id] ?? ''), 'quantity' => (int) $r->n, 'amount' => (int) $r->amount])
+            ->values()->all();
     }
 
     /**
@@ -377,6 +426,7 @@ final class DashboardService
             'card' => 'sales',
             'period' => $first->words(),
             'totals' => $totals,
+            'branches' => $this->salesByBranchFor($periods),
             'room_types' => $lines('room_type'),
             'stay_options' => $lines('stay_option'),
             'products' => $lines('product', 10),
@@ -386,12 +436,16 @@ final class DashboardService
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function occupancyBreakdown(int $branchId): array
+    /**
+     * @param  list<int>  $branchIds
+     * @return array<string, mixed>
+     */
+    private function occupancyBreakdown(array $branchIds): array
     {
+        $several = count($branchIds) > 1;
         $rooms = fn (string $groupColumn, string $join, string $label) => Room::query()->withoutGlobalScopes()
             ->join($join, "{$join}.id", '=', "rooms.{$groupColumn}")
-            ->where('rooms.branch_id', $branchId)->where('rooms.is_active', true)
+            ->whereIn('rooms.branch_id', $branchIds)->where('rooms.is_active', true)
             ->groupBy("{$join}.id")
             ->selectRaw("{$label} AS label, COUNT(*) AS total, SUM(rooms.status = ?) AS occupied", [RoomStatus::Occupied->value])
             ->orderBy("{$join}.id")->get()
@@ -399,22 +453,26 @@ final class DashboardService
             ->values()->all();
         $inHouse = Stay::query()->withoutGlobalScopes()
             ->join('rooms', 'rooms.id', '=', 'stays.room_id')->join('room_types', 'room_types.id', '=', 'rooms.room_type_id')
-            ->where('stays.branch_id', $branchId)->where('stays.state', StayState::CheckedIn)
+            ->join('branches', 'branches.id', '=', 'stays.branch_id')
+            ->whereIn('stays.branch_id', $branchIds)->where('stays.state', StayState::CheckedIn)
             ->orderBy('stays.expected_checkout_at')->limit(100)
-            ->get(['stays.id', 'stays.guest_name', 'stays.expected_checkout_at', 'rooms.number as room_number', 'room_types.name as type_name'])
+            ->get(['stays.id', 'stays.guest_name', 'stays.expected_checkout_at', 'rooms.number as room_number', 'room_types.name as type_name', 'branches.name as branch_name'])
             ->map(fn (Stay $s): array => [
                 'stay_id' => $s->id,
                 'room' => (string) $s->getAttribute('room_number'),
                 'type' => (string) $s->getAttribute('type_name'),
                 'guest' => $s->guest_name,
+                'branch' => $several ? (string) $s->getAttribute('branch_name') : null,
                 'out' => $s->expected_checkout_at?->toIso8601String(),
             ])->values()->all();
 
         return [
             'card' => 'occupancy',
-            'rooms' => $this->roomsNow([$branchId]),
-            'floors' => $rooms('floor_id', 'floors', "COALESCE(NULLIF(floors.label, ''), CONCAT('Floor ', floors.number))"),
-            'types' => $rooms('room_type_id', 'room_types', 'room_types.name'),
+            'rooms' => $this->roomsNow($branchIds),
+            // Floors belong to one branch; across branches the split is by branch instead.
+            'floors' => $several ? [] : $rooms('floor_id', 'floors', "COALESCE(NULLIF(floors.label, ''), CONCAT('Floor ', floors.number))"),
+            'branches' => $several ? $rooms('branch_id', 'branches', 'branches.name') : [],
+            'types' => $several ? [] : $rooms('room_type_id', 'room_types', 'room_types.name'),
             'in_house' => $inHouse,
         ];
     }

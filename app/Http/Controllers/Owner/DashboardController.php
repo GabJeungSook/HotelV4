@@ -24,6 +24,9 @@ final class DashboardController extends Controller
 {
     public const PERIODS = ['today', 'yesterday', 'week', 'month', 'year'];
 
+    /** The KPI cards that open a breakdown. */
+    public const CARDS = ['sales', 'occupancy', 'short'];
+
     public function index(Request $request, DashboardService $dash, AttentionList $attention, Clock $clock): Response
     {
         /** @var User $user */
@@ -61,6 +64,10 @@ final class DashboardController extends Controller
                 'overview' => $dash->salesOverview($periods(), $methods),
             ], 'charts'),
             'now' => Inertia::defer(fn (): array => ['branches' => $dash->branchesNow($ids)], 'now'),
+            // A KPI card opened (Gab, 2026-12-02): only sent when the page asks for it.
+            'breakdown' => Inertia::optional(fn (): array => in_array($request->query('card'), self::CARDS, true)
+                ? $dash->breakdown((string) $request->query('card'), $periods())
+                : []),
             'attention' => Inertia::defer(fn (): array => [
                 // One more than shown, so the card knows to offer "View all".
                 'rows' => array_slice($attention->rows($ids, $user), 0, 6),

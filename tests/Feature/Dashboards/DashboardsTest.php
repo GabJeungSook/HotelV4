@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Actions\Stays\AddCharges;
+use App\Actions\Stays\CheckOutGuest;
 use App\Actions\Stays\TakePayment;
+use App\Actions\Stays\TransferRoom;
 use App\Enums\PaymentMethod;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Branch;
@@ -281,4 +283,42 @@ it('opens each KPI card\'s breakdown on request, from the summaries and live sta
     Hotel::checkIn('105', 6, by: Hotel::supervisor());
     $this->actingAs(Hotel::supervisor())->get('/dashboard?card=sales')->assertInertia(fn (Assert $page) => $page
         ->reloadOnly('breakdown', fn (Assert $reload) => $reload->where('breakdown', ['card' => 'sales', 'blind' => true])));
+});
+
+it('opens the owner\'s KPI cards across branches: sales by branch, occupancy by branch, short and over by day', function (): void {
+    $other = Branch::factory()->create(['name' => 'Hotel Dalisay Koronadal']);
+    summaryDay(Hotel::branch()->id, '2026-11-10', ['net_sales_amount' => 300000, 'checkins' => 3, 'short_amount' => 5000]);
+    summaryDay($other->id, '2026-11-10', ['net_sales_amount' => 120000, 'checkins' => 1, 'over_amount' => 2000]);
+    $owner = Hotel::user('ramon.alvarez');
+
+    $this->actingAs($owner)->get('/owner?card=sales')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload
+            ->where('breakdown.totals.net', 420000)
+            ->where('breakdown.branches', [
+                ['label' => Hotel::branch()->name, 'quantity' => 3, 'amount' => 300000],
+                ['label' => 'Hotel Dalisay Koronadal', 'quantity' => 1, 'amount' => 120000],
+            ])));
+
+    $this->actingAs($owner)->get('/owner?card=occupancy')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload->where('breakdown.floors', [])->has('breakdown.branches')));
+
+    $this->actingAs($owner)->get('/owner?card=short')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload
+            ->where('breakdown.short', 5000)
+            ->where('breakdown.over', 2000)
+            ->has('breakdown.days', 2)
+            ->where('breakdown.several', true)));
+});
+
+it('counts a settled day\'s collections equal to its sales, a downgrade credit handed back included', function (): void {
+    Hotel::openShift();
+    $stay = Hotel::checkIn('201', 6);   // Deluxe 6 h, ₱450
+    app(TransferRoom::class)->handle(Hotel::frontdesk(), $stay, Hotel::room('104'), Hotel::transferReason(), Hotel::supervisor(), Hotel::PIN, Hotel::device());
+    app(CheckOutGuest::class)->handle(Hotel::frontdesk(), $stay->fresh());
+    app(RebuildSummaries::class)->run();
+
+    $day = DB::table('daily_summaries')->where('branch_id', Hotel::branch()->id)->where('business_date', '2026-11-10')->first();
+    // ₱450 room − ₱100 downgrade = ₱350 sold; the ₱100 credit came back as a guest deposit and was handed back.
+    expect((int) $day->net_sales_amount)->toBe(35000)
+        ->and((int) $day->collected_amount - (int) $day->refund_amount)->toBe(35000);
 });

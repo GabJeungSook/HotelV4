@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Summaries;
 
 use App\Enums\CleaningStatus;
-use App\Enums\DepositType;
 use App\Enums\LineKind;
 use App\Enums\PaymentKind;
 use App\Enums\ShiftStatus;
@@ -33,7 +32,9 @@ use Illuminate\Support\Collection;
  * A row belongs to the business date of its shift. Net sales = Σ folio_lines.amount; gross =
  * room sales + other sales; discount is the discount lines as a positive figure, so
  * gross − discount = net. Collections are `payment` rows (and `deposit_applied` for the deposit
- * method); refunds are `refund` rows and guest-deposit refunds, as positive figures. Hours are
+ * method); refunds are `refund` rows, as positive figures. Guest deposits count neither way: not
+ * when taken (only when applied to a bill) and not when handed back (Gab, 2026-12-02: a settled
+ * day's collected now equals its sales). Hours are
  * bucketed in PHP in branch local time, never with SQL DATE()/HOUR() on UTC columns.
  */
 final class DayFigures
@@ -133,7 +134,9 @@ final class DayFigures
 
         foreach ($payments as $p) {
             $collected = $p->kind === PaymentKind::Payment || $p->kind === PaymentKind::DepositApplied;
-            $givenBack = $p->kind === PaymentKind::Refund || ($p->kind === PaymentKind::DepositRefund && $p->deposit_type === DepositType::Guest);
+            // A guest deposit is never counted when it comes in (only when it pays a bill, as
+            // deposit_applied), so handing one back is not a refund of anything collected either.
+            $givenBack = $p->kind === PaymentKind::Refund;
 
             if (! $collected && ! $givenBack) {
                 continue;

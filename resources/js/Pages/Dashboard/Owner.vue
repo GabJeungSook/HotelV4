@@ -1,5 +1,6 @@
 <!-- Mockup 60 -->
 <script setup lang="ts">
+import { router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import AttentionList, { type AttentionRow } from '@/Components/AttentionList.vue';
 import StackedBars from '@/Components/Charts/StackedBars.vue';
@@ -11,6 +12,7 @@ import PersonStack from '@/Components/PersonStack.vue';
 import SalesOverview, { type Overview } from '@/Components/SalesOverview.vue';
 import type { StatCardProps } from '@/Components/StatCard.vue';
 import StatCards from '@/Components/StatCards.vue';
+import DashboardBreakdown, { type Breakdown } from '@/Components/DashboardBreakdown.vue';
 import StatusLabel from '@/Components/StatusLabel.vue';
 import { changeCard, useDashboard } from '@/Composables/useDashboard';
 import { formatDateTime } from '@/Composables/useDateTime';
@@ -44,6 +46,8 @@ const props = defineProps<{
         branches: { id: number; name: string; status: string; shift: { period_name: string; opened_at: string } | null; on_duty: string[]; occupied: number; rooms: number; sales: number }[];
     };
     attention?: { rows: AttentionRow[]; more: string | null };
+    /** The opened KPI card's breakdown, sent only when asked for (Gab, 2026-12-02). */
+    breakdown?: Breakdown | [];
 }>();
 
 const at = computed(() => props.kpis?.at);
@@ -78,6 +82,25 @@ const periods = [
 ];
 const branchItems = computed(() => [{ label: 'All branches', value: 'all' }, ...props.branches.map((b) => ({ label: b.name, value: String(b.id) }))]);
 
+// Clicking a KPI card opens what it is made of, for the same period and branches (Gab, 2026-12-02).
+type Card = 'sales' | 'occupancy' | 'short';
+const openCard = ref<Card | null>(null);
+const sheetOpen = ref(false);
+const loadingCard = ref(false);
+const CARD_TITLE: Record<Card, string> = { sales: 'Sales breakdown', occupancy: 'Occupied now', short: 'Short and over' };
+const detail = computed<Breakdown | null>(() => {
+    const b = props.breakdown;
+
+    return b && !Array.isArray(b) && b.card === openCard.value ? b : null;
+});
+
+function select(card: Card): void {
+    openCard.value = card;
+    sheetOpen.value = true;
+    loadingCard.value = true;
+    router.reload({ only: ['breakdown'], data: { card }, onFinish: () => (loadingCard.value = false) });
+}
+
 const cards = computed<StatCardProps[]>(() => {
     const k = props.kpis;
     if (!k) {
@@ -91,11 +114,13 @@ const cards = computed<StatCardProps[]>(() => {
         {
             label: `Sales ${t.period}`,
             value: formatMoney(t.sales, 'whole'),
+            onSelect: () => select('sales'),
             ...changeCard(t.change, t.compared_with, t.previous === null ? undefined : `vs ${formatMoney(t.previous, 'whole')} ${t.compared_with.replace(/^vs /, '')}`),
         },
-        { label: 'Occupied now', value: `${k.rooms.occupied} of ${k.rooms.total}`, sub: `${occ}% across ${k.branches} ${k.branches === 1 ? 'branch' : 'branches'}` },
+        { label: 'Occupied now', value: `${k.rooms.occupied} of ${k.rooms.total}`, sub: `${occ}% across ${k.branches} ${k.branches === 1 ? 'branch' : 'branches'}`, onSelect: () => select('occupancy') },
         {
             label: `Short · ${t.period}`,
+            onSelect: () => select('short'),
             value: t.short === 0 ? formatMoney(0, 'whole') : formatMoney(-t.short, 'whole'),
             sub: `Over ${formatMoney(t.over, 'whole')} · never netted`,
             tone: t.short > 0 ? 'bad' : 'default',
@@ -198,5 +223,16 @@ const sub = computed(() => `${props.branch === 'all' ? 'All branches' : (props.b
                 </SalesOverview>
             </div>
         </div>
+        <USlideover
+            v-model:open="sheetOpen"
+            side="right"
+            :title="openCard ? CARD_TITLE[openCard] : ''"
+            :description="`${branch === 'all' ? 'All branches' : (branches.find((b) => b.id === branch)?.name ?? '')} · ${openCard === 'occupancy' ? 'right now' : (kpis?.totals.period ?? '')}`"
+            :ui="{ content: 'max-w-[460px]' }"
+        >
+            <template #body>
+                <DashboardBreakdown :data="detail" :loading="loadingCard" />
+            </template>
+        </USlideover>
     </OwnerLayout>
 </template>

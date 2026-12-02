@@ -25,12 +25,18 @@ interface Person {
     type?: string;
     at?: string | null;
     out?: string | null;
+    branch?: string | null;
 }
 export interface Breakdown {
-    card: 'sales' | 'occupancy' | 'inout';
+    card: 'sales' | 'occupancy' | 'inout' | 'short';
     blind?: boolean;
     period?: string;
     totals?: { gross: number; discount: number; net: number; rooms: number; extras: number; collected: number; refunds: number };
+    branches?: (Line & { total?: number; occupied?: number })[];
+    short?: number;
+    over?: number;
+    days?: { branch: string; date: string; short: number; over: number }[];
+    several?: boolean;
     room_types?: Line[];
     stay_options?: Line[];
     products?: Line[];
@@ -95,7 +101,24 @@ function stateTone(state?: string): { label: string; tone: 'ok' | 'neutral' | 'b
                     <div class="flex justify-between border-t border-default pt-1.5 font-semibold text-highlighted"><dt>Net sales</dt><dd class="tabular">{{ formatMoney(data.totals.net) }}</dd></div>
                     <div class="flex justify-between"><dt class="text-muted">Rooms</dt><dd class="tabular">{{ formatMoney(data.totals.rooms) }}</dd></div>
                     <div class="flex justify-between"><dt class="text-muted">Extras</dt><dd class="tabular">{{ formatMoney(data.totals.extras) }}</dd></div>
+                    <div class="flex justify-between border-t border-default pt-1.5" data-collected>
+                        <dt class="text-muted">Collected <span class="text-dimmed">(money in, less refunds)</span></dt>
+                        <dd class="tabular">{{ formatMoney(data.totals.collected - data.totals.refunds) }}</dd>
+                    </div>
                 </dl>
+                <p v-if="data.totals.collected - data.totals.refunds !== data.totals.net" class="mt-2 text-[12px] text-muted">
+                    Collected differs from sales when guests still owe, or pay for charges from another period.
+                </p>
+            </section>
+
+            <section v-if="data.branches?.length">
+                <h3 class="mb-2 text-[13px] font-semibold text-highlighted">By branch</h3>
+                <ul class="divide-y divide-default rounded-lg border border-default">
+                    <li v-for="b in data.branches" :key="b.label" class="flex items-center justify-between gap-3 px-3 py-2">
+                        <span>{{ b.label }} <span class="text-muted">· {{ b.quantity }} check-ins</span></span>
+                        <span class="tabular">{{ formatMoney(b.amount) }}</span>
+                    </li>
+                </ul>
             </section>
 
             <section v-for="group in [
@@ -148,12 +171,19 @@ function stateTone(state?: string): { label: string; tone: 'ok' | 'neutral' | 'b
                     </li>
                 </ul>
             </section>
-            <section v-for="group in [{ title: 'By floor', rows: data.floors ?? [] }, { title: 'By room type', rows: data.types ?? [] }]" :key="group.title">
+            <section
+                v-for="group in [
+                    { title: 'By branch', rows: data.branches ?? [] },
+                    { title: 'By floor', rows: data.floors ?? [] },
+                    { title: 'By room type', rows: data.types ?? [] },
+                ].filter((g) => g.rows.length)"
+                :key="group.title"
+            >
                 <h3 class="mb-2 text-[13px] font-semibold text-highlighted">{{ group.title }}</h3>
                 <ul class="space-y-2">
                     <li v-for="r in group.rows" :key="r.label">
-                        <div class="flex justify-between"><span>{{ r.label }}</span><span class="text-muted tabular">{{ r.occupied }} of {{ r.total }}</span></div>
-                        <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated"><div class="h-full rounded-full bg-primary" :style="{ width: `${pct(r.occupied, r.total)}%` }" /></div>
+                        <div class="flex justify-between"><span>{{ r.label }}</span><span class="text-muted tabular">{{ r.occupied ?? 0 }} of {{ r.total ?? 0 }}</span></div>
+                        <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated"><div class="h-full rounded-full bg-primary" :style="{ width: `${pct(r.occupied ?? 0, r.total ?? 0)}%` }" /></div>
                     </li>
                 </ul>
             </section>
@@ -162,8 +192,30 @@ function stateTone(state?: string): { label: string; tone: 'ok' | 'neutral' | 'b
                 <p v-if="!data.in_house?.length" class="text-muted">Nobody is checked in right now.</p>
                 <ul v-else class="divide-y divide-default rounded-lg border border-default">
                     <li v-for="g in data.in_house" :key="g.stay_id" class="flex items-center justify-between gap-3 px-3 py-2">
-                        <span><b class="tabular text-highlighted">{{ g.room }}</b> · <Link :href="route('stays.show', g.stay_id)" class="hm-focus rounded hover:text-primary">{{ g.guest }}</Link> <span class="text-muted">· {{ g.type }}</span></span>
+                        <span><b class="tabular text-highlighted">{{ g.room }}</b> · <Link :href="route('stays.show', g.stay_id)" class="hm-focus rounded hover:text-primary">{{ g.guest }}</Link> <span class="text-muted">· {{ g.type }}<template v-if="g.branch"> · {{ g.branch }}</template></span></span>
                         <span class="shrink-0 text-muted">out {{ formatDateTime(g.out, 'time') }}</span>
+                    </li>
+                </ul>
+            </section>
+        </template>
+
+        <!-- Short and over -->
+        <template v-else-if="data.card === 'short'">
+            <dl class="space-y-1.5">
+                <div class="flex justify-between"><dt class="text-muted">Short {{ data.period }}</dt><dd class="tabular" :class="data.short ? 'text-bad' : ''">{{ formatMoney(-(data.short ?? 0)) }}</dd></div>
+                <div class="flex justify-between"><dt class="text-muted">Over {{ data.period }}</dt><dd class="tabular">{{ formatMoney(data.over ?? 0) }}</dd></div>
+            </dl>
+            <p class="text-[12px] text-muted">Short and over are never netted against each other.</p>
+            <section>
+                <h3 class="mb-2 text-[13px] font-semibold text-highlighted">Days with a difference · {{ data.days?.length ?? 0 }}</h3>
+                <p v-if="!data.days?.length" class="text-muted">Every count matched {{ data.period }}.</p>
+                <ul v-else class="divide-y divide-default rounded-lg border border-default">
+                    <li v-for="d in data.days" :key="`${d.branch}-${d.date}`" class="flex items-center justify-between gap-3 px-3 py-2">
+                        <span>{{ formatDateTime(`${d.date}T12:00:00+08:00`, 'businessDate') }}<template v-if="data.several"> <span class="text-muted">· {{ d.branch }}</span></template></span>
+                        <span class="flex items-center gap-2 tabular">
+                            <StatusLabel v-if="d.short" tone="bad" :label="`Short ${formatMoney(d.short)}`" />
+                            <StatusLabel v-if="d.over" tone="warn" :label="`Over ${formatMoney(d.over)}`" />
+                        </span>
                     </li>
                 </ul>
             </section>

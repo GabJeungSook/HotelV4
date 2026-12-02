@@ -87,7 +87,7 @@ final class DashboardController extends Controller
 
                 return $card === 'sales' && $blind
                     ? ['card' => 'sales', 'blind' => true]
-                    : $dash->breakdown($card, $branch->id, $periods()[$branch->id]);
+                    : $dash->breakdown($card, [$branch->id => $periods()[$branch->id]]);
             }),
             'attention' => Inertia::defer(fn (): array => [
                 // One more than shown, so the card knows to offer "View all" (49).
