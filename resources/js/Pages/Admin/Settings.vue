@@ -1,6 +1,5 @@
 <!-- Mockup 46 -->
 <script setup lang="ts">
-import EditButton from '@/Components/EditButton.vue';
 import type { UseFormSubmitOptions } from '@inertiajs/core';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
@@ -881,7 +880,7 @@ function toggleDiscount(d: Discount, on: boolean): void {
                                 <StatusLabel v-if="!r.is_active" label="Off" />
                                 <span v-if="!r.needs_note && !r.needs_manager && r.is_active" class="text-muted">—</span>
                             </td>
-                            <td class="text-right"><EditButton @click="openReason(r)" /></td>
+                            <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="openReason(r)" /></td>
                         </tr>
                     </tbody>
                 </table>

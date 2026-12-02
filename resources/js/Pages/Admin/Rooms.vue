@@ -1,6 +1,5 @@
 <!-- Mockup 44 -->
 <script setup lang="ts">
-import EditButton from '@/Components/EditButton.vue';
 import type { UseFormSubmitOptions } from '@inertiajs/core';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
@@ -258,7 +257,7 @@ const canAddRoom = computed(() => props.floors.length > 0 && props.types.some((t
                             <td class="text-right">
                                 <div class="flex items-center justify-end gap-1">
                                     <UButton color="neutral" variant="ghost" size="sm" icon="i-solar-history-linear" label="History" @click="router.visit(route('rooms.history', r.id))" />
-                                    <EditButton @click="openRoom(r)" />
+                                    <UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="openRoom(r)" />
                                 </div>
                             </td>
                         </tr>
@@ -291,7 +290,7 @@ const canAddRoom = computed(() => props.floors.length > 0 && props.types.some((t
                         <td class="num">{{ f.number }}</td>
                         <td class="text-highlighted">{{ f.label }}</td>
                         <td class="num text-right">{{ f.rooms }}</td>
-                        <td class="text-right"><EditButton @click="openFloor(f)" /></td>
+                        <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="openFloor(f)" /></td>
                     </tr>
                 </tbody>
             </table>
@@ -316,7 +315,7 @@ const canAddRoom = computed(() => props.floors.length > 0 && props.types.some((t
                         <td class="!whitespace-normal text-muted">{{ t.description || '—' }}</td>
                         <td class="num text-right">{{ t.rooms }}</td>
                         <td>{{ t.is_active ? 'Yes' : 'No' }}</td>
-                        <td class="text-right"><EditButton @click="openType(t)" /></td>
+                        <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="openType(t)" /></td>
                     </tr>
                 </tbody>
             </table>

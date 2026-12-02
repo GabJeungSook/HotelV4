@@ -1,58 +1,34 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { type Tone, toneTextClass } from '@/types/ui';
+import { type Tone, toneFill, toneTextClass } from '@/types/ui';
 
 /**
- * A status as a solid pill (Gab, 2026-12-02, replacing the dot + coloured text of v7): green for a
- * good state, red for a bad one, amber with dark text for a warning, slate for info, light grey for
- * neutral. Words are set in small capitals; a label with numbers in it (a time, a countdown) keeps
- * its own case so "5 h 54 m left" stays readable. `lg` (the kiosk's big focal label) stays plain
- * coloured text: a pill that size would shout.
+ * A status shown as a small coloured dot + coloured text, not a pill (DESIGN_SYSTEM §5.2, v7): the
+ * tone's colour on the dot and the label, no fill, no border, no rounded container. One word in
+ * sentence case. The dot shows at the default size and is dropped at `lg` (a big focal label on the
+ * kiosk reads cleaner as colour alone); pass `:dot` to force it either way.
  */
 const props = withDefaults(
     defineProps<{
         label?: string;
         tone?: Tone;
         size?: 'md' | 'lg';
-        /** Kept for callers of the old dot style; the pill has no dot. */
         dot?: boolean;
     }>(),
     { label: undefined, tone: 'neutral', size: 'md', dot: undefined },
 );
 
-const PILL: Record<Tone, { bg: string; fg: string }> = {
-    ok: { bg: 'var(--hm-pill-ok)', fg: '#fff' },
-    bad: { bg: 'var(--hm-pill-bad)', fg: '#fff' },
-    warn: { bg: 'var(--hm-pill-warn)', fg: 'var(--hm-pill-warn-ink)' },
-    info: { bg: 'var(--hm-pill-info)', fg: '#fff' },
-    neutral: { bg: 'var(--hm-pill-neutral)', fg: 'var(--hm-pill-neutral-ink)' },
-    primary: { bg: 'var(--hm-primary)', fg: '#fff' },
-    violet: { bg: 'var(--hm-violet)', fg: '#fff' },
-    clay: { bg: 'var(--hm-clay)', fg: '#fff' },
-};
+const showDot = computed(() => props.dot ?? props.size === 'md');
 
-const caps = computed(() => !/\d/.test(props.label ?? ''));
-const style = computed(() => (props.size === 'lg' ? undefined : { backgroundColor: PILL[props.tone].bg, color: PILL[props.tone].fg }));
+const classes = computed(() => [
+    toneTextClass[props.tone],
+    props.size === 'lg' ? 'gap-2 text-[28px] leading-9 font-semibold tabular' : 'gap-1.5 text-[11.5px] leading-none font-medium',
+]);
 </script>
 
 <template>
-    <span
-        v-if="size === 'lg'"
-        data-status-label
-        :data-tone="tone"
-        class="inline-flex items-center gap-2 text-[28px] leading-9 font-semibold whitespace-nowrap tabular"
-        :class="toneTextClass[tone]"
-    >
-        <slot>{{ label }}</slot>
-    </span>
-    <span
-        v-else
-        data-status-label
-        :data-tone="tone"
-        class="inline-flex items-center rounded-full px-2.5 py-[3px] text-[10.5px] leading-[14px] font-semibold whitespace-nowrap tabular"
-        :class="caps ? 'tracking-[0.06em] uppercase' : ''"
-        :style="style"
-    >
+    <span data-status-label :data-tone="tone" class="inline-flex items-center whitespace-nowrap" :class="classes">
+        <span v-if="showDot" class="shrink-0 rounded-full" :class="size === 'lg' ? 'size-2.5' : 'size-1.5'" :style="{ backgroundColor: toneFill[tone] }" aria-hidden="true" />
         <slot>{{ label }}</slot>
     </span>
 </template>

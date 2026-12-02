@@ -1,6 +1,5 @@
 <!-- Event halls (function-hall module) -->
 <script setup lang="ts">
-import EditButton from '@/Components/EditButton.vue';
 import type { UseFormSubmitOptions } from '@inertiajs/core';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref, watch } from 'vue';
@@ -150,7 +149,7 @@ function savePackage(): void {
                         <td class="num text-right">{{ h.capacity }}</td>
                         <td class="num text-right">{{ h.base_rate_amount ? formatMoney(h.base_rate_amount, 'column') : '—' }}</td>
                         <td><span :class="h.is_active ? 'font-medium text-ok' : 'font-medium text-bad'">{{ h.is_active ? 'Yes' : 'No' }}</span></td>
-                        <td class="text-right"><EditButton @click="openHall(h)" /></td>
+                        <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="openHall(h)" /></td>
                     </tr>
                 </tbody>
             </table>
@@ -180,7 +179,7 @@ function savePackage(): void {
                         <td>{{ p.pricing === 'per_pax' ? 'Per pax' : 'Flat' }}</td>
                         <td class="num text-right">{{ formatMoney(p.unit_amount, 'column') }}{{ p.pricing === 'per_pax' ? ' /pax' : '' }}</td>
                         <td><span :class="p.is_active ? 'font-medium text-ok' : 'font-medium text-bad'">{{ p.is_active ? 'Yes' : 'No' }}</span></td>
-                        <td class="text-right"><EditButton @click="openPackage(p)" /></td>
+                        <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="openPackage(p)" /></td>
                     </tr>
                 </tbody>
             </table>

@@ -109,7 +109,7 @@ function state(row: Row): { label: string; tone: Tone } {
         return { label: 'Short', tone: 'warn' };
     }
 
-    return { label: 'Closed', tone: 'info' };
+    return { label: 'Closed', tone: 'bad' };
 }
 
 function times(row: Row): string {
