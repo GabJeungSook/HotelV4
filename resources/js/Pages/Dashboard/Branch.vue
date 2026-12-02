@@ -102,22 +102,54 @@ const deskItems = computed(() => [{ value: 'all', label: 'All front desks' }, ..
 const bandItems = computed(() => [{ value: 'all', label: 'All' }, ...(props.calendar?.periods ?? []).map((p) => ({ value: p, label: p }))]);
 
 // Clicking a KPI card opens what it is made of, for the same period, in a side sheet.
-type Card = 'sales' | 'occupancy' | 'inout';
+type Card = 'sales' | 'occupancy' | 'inout' | 'overview' | 'stay' | 'nights';
 const openCard = ref<Card | null>(null);
 const sheetOpen = ref(false);
 const loadingCard = ref(false);
-const CARD_TITLE: Record<Card, string> = { sales: 'Sales breakdown', occupancy: 'Occupancy now', inout: 'Check-ins and check-outs' };
+const CARD_TITLE: Record<Card, string> = {
+    sales: 'Sales breakdown',
+    occupancy: 'Occupancy now',
+    inout: 'Check-ins and check-outs',
+    overview: 'Sales breakdown',
+    stay: 'Stay',
+    nights: 'Rooms in use per night',
+};
+// The breakdown the server sends for each card ('overview' is the sales breakdown for its own period).
+const SENT_AS: Record<Card, Breakdown['card']> = { sales: 'sales', occupancy: 'occupancy', inout: 'inout', overview: 'sales', stay: 'stay', nights: 'nights' };
 const detail = computed<Breakdown | null>(() => {
+    if (openCard.value === 'nights') {
+        return props.charts ? { card: 'nights', nights: props.charts.nights.days, total: props.charts.nights.total } : null;
+    }
+
     const b = props.breakdown;
 
-    return b && !Array.isArray(b) && b.card === openCard.value ? b : null;
+    return b && !Array.isArray(b) && openCard.value && b.card === SENT_AS[openCard.value] ? b : null;
+});
+const sheetSub = computed(() => {
+    switch (openCard.value) {
+        case 'occupancy':
+            return 'right now';
+        case 'overview':
+            return props.overview?.period ?? '';
+        case 'nights':
+            return 'last 14 days';
+        case 'stay':
+            return '';
+        default:
+            return props.kpis?.totals.period ?? '';
+    }
 });
 
-function select(card: Card): void {
+function select(card: Card, extra: Record<string, unknown> = {}): void {
     openCard.value = card;
     sheetOpen.value = true;
+
+    if (card === 'nights') {
+        return;
+    }
+
     loadingCard.value = true;
-    router.reload({ only: ['breakdown'], data: { card }, onFinish: () => (loadingCard.value = false) });
+    router.reload({ only: ['breakdown'], data: { card, ...extra }, onFinish: () => (loadingCard.value = false) });
 }
 
 const cards = computed<StatCardProps[]>(() => {
@@ -185,6 +217,7 @@ const weekLabel = computed(() => (props.calendar ? formatDateRange(`${props.cale
                             <h2 class="text-[14.5px] leading-[1.3] font-semibold text-highlighted">Occupancy</h2>
                             <small class="block text-xs text-muted">Rooms in use at the end of each business day · last 14 days</small>
                         </div>
+                        <UButton color="neutral" variant="ghost" size="sm" trailing-icon="i-solar-alt-arrow-right-linear" label="Details" class="ms-auto" :disabled="!charts" @click="select('nights')" />
                     </div>
                     <StackedBars
                         :labels="nightLabels"
@@ -206,6 +239,7 @@ const weekLabel = computed(() => (props.calendar ? formatDateRange(`${props.cale
                     </section>
                     <SalesOverview v-else :overview="overview" title="Sales overview">
                         <template #control>
+                            <UButton color="neutral" variant="ghost" size="sm" trailing-icon="i-solar-alt-arrow-right-linear" label="Details" :disabled="!overview" @click="select('overview')" />
                             <FilterSelect
                                 v-model="overviewPeriod"
                                 :items="[
@@ -236,7 +270,17 @@ const weekLabel = computed(() => (props.calendar ? formatDateRange(`${props.cale
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr v-for="r in recent.rows" :key="r.stay_id">
+                                <tr
+                                    v-for="r in recent.rows"
+                                    :key="r.stay_id"
+                                    class="cursor-pointer hover:bg-elevated"
+                                    tabindex="0"
+                                    role="button"
+                                    :aria-label="`Room ${r.room}, ${r.guest}: show the stay`"
+                                    @click="select('stay', { stay: r.stay_id })"
+                                    @keydown.enter.prevent="select('stay', { stay: r.stay_id })"
+                                    @keydown.space.prevent="select('stay', { stay: r.stay_id })"
+                                >
                                     <td class="b">{{ r.room }}</td>
                                     <td class="w-full max-w-0 !whitespace-nowrap"><PersonPill :name="r.guest" /></td>
                                     <td class="r mn">{{ formatAgo(r.at) }}</td>
@@ -277,7 +321,7 @@ const weekLabel = computed(() => (props.calendar ? formatDateRange(`${props.cale
                 <AttentionList :rows="attention?.rows ?? []" :loading="!attention" :limit="5" :more-route="attention?.more ?? undefined" />
             </div>
         </div>
-        <USlideover v-model:open="sheetOpen" side="right" :title="openCard ? CARD_TITLE[openCard] : ''" :description="kpis ? `${branch.name} · ${openCard === 'occupancy' ? 'right now' : kpis.totals.period}` : undefined" :ui="{ content: 'max-w-[460px]' }">
+        <USlideover v-model:open="sheetOpen" side="right" :title="openCard ? CARD_TITLE[openCard] : ''" :description="sheetSub ? `${branch.name} · ${sheetSub}` : branch.name" :ui="{ content: 'max-w-[460px]' }">
             <template #body>
                 <DashboardBreakdown :data="detail" :loading="loadingCard" />
             </template>

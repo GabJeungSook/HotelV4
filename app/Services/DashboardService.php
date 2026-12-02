@@ -13,10 +13,12 @@ use App\Enums\StayState;
 use App\Models\Branch;
 use App\Models\CleaningTask;
 use App\Models\Room;
+use App\Models\RoomType;
 use App\Models\ShiftMember;
 use App\Models\ShiftSession;
 use App\Models\Stay;
 use App\Models\User;
+use App\Queries\StayQuery;
 use App\Services\Dashboard\Period;
 use App\Summaries\SummaryDays;
 use App\Support\Clock;
@@ -503,6 +505,46 @@ final class DashboardService
             'checkouts' => $counts['checkouts'],
             'arrivals' => $list('checkin_shift_id', 'checked_in_at'),
             'departures' => $list('checkout_shift_id', 'checked_out_at'),
+        ];
+    }
+
+    /**
+     * One stay opened from Recent check-ins (61): who, where, when, its state and what it is made
+     * of, with its balance. One stay's folio, bounded; never a period sum.
+     *
+     * @return array<string, mixed>
+     */
+    public function stayCard(int $branchId, int $stayId): array
+    {
+        $stay = Stay::query()->withoutGlobalScopes()->where('branch_id', $branchId)->find($stayId);
+
+        if ($stay === null) {
+            return [];
+        }
+
+        $folio = app(StayQuery::class)->folio($stay->id);
+        $type = $stay->room?->room_type_id === null ? null : RoomType::query()->withoutGlobalScopes()->whereKey($stay->room->room_type_id)->value('name');
+        $lines = array_map(fn (array $l): array => [
+            'description' => $l['description'],
+            'quantity' => $l['quantity'],
+            'amount' => $l['amount']->centavos(),
+            'status' => $l['status'],
+        ], $folio['lines']);
+
+        return [
+            'card' => 'stay',
+            'code' => $stay->code,
+            'guest' => $stay->guest_name,
+            'room' => $stay->room?->number,
+            'type' => $type,
+            'state' => $stay->state->value,
+            'checked_in_at' => $stay->checked_in_at?->toIso8601String(),
+            'expected_checkout_at' => $stay->expected_checkout_at?->toIso8601String(),
+            'checked_out_at' => $stay->checked_out_at?->toIso8601String(),
+            'lines' => $lines,
+            'charged' => array_sum(array_map(fn (array $l): int => $l['amount'], $lines)),
+            'balance' => $folio['balance_due']->centavos(),
+            'deposit_held' => $folio['deposits']['key']->centavos() + $folio['deposits']['guest']->centavos(),
         ];
     }
 

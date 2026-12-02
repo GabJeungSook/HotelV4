@@ -322,3 +322,28 @@ it('counts a settled day\'s collections equal to its sales, a downgrade credit h
     expect((int) $day->net_sales_amount)->toBe(35000)
         ->and((int) $day->collected_amount - (int) $day->refund_amount)->toBe(35000);
 });
+
+it('opens the sales overview for its own period and a recent check-in\'s stay', function (): void {
+    Hotel::openShift();
+    $stay = Hotel::checkIn('101', 6, guest: 'Ramon Villaflor');
+    app(RebuildSummaries::class)->run();
+    $admin = Hotel::user('ramil.ortega');
+
+    $this->actingAs($admin)->get('/dashboard?card=overview&overview=month')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload->where('breakdown.card', 'sales')->where('breakdown.period', 'this month')->where('breakdown.totals.net', 35000)));
+
+    $this->actingAs($admin)->get("/dashboard?card=stay&stay={$stay->id}")->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload
+            ->where('breakdown.guest', 'Ramon Villaflor')
+            ->where('breakdown.room', '101')
+            ->where('breakdown.state', 'checked_in')
+            ->where('breakdown.lines.0', ['description' => 'Standard 6 hrs', 'quantity' => 1, 'amount' => 35000, 'status' => 'paid'])
+            ->where('breakdown.balance', 0)
+            ->where('breakdown.deposit_held', 20000)));
+
+    // A stay of another branch is not opened.
+    $other = Branch::factory()->create();
+    DB::table('stays')->where('id', $stay->id)->update(['branch_id' => $other->id]);
+    $this->actingAs($admin)->get("/dashboard?card=stay&stay={$stay->id}")->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload->where('breakdown', [])));
+});

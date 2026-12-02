@@ -28,7 +28,7 @@ interface Person {
     branch?: string | null;
 }
 export interface Breakdown {
-    card: 'sales' | 'occupancy' | 'inout' | 'short';
+    card: 'sales' | 'occupancy' | 'inout' | 'short' | 'stay' | 'nights';
     blind?: boolean;
     period?: string;
     totals?: { gross: number; discount: number; net: number; rooms: number; extras: number; collected: number; refunds: number };
@@ -37,6 +37,22 @@ export interface Breakdown {
     over?: number;
     days?: { branch: string; date: string; short: number; over: number }[];
     several?: boolean;
+    /** card 'nights': rooms in use at the end of each business day. */
+    nights?: { date: string; occupied: number }[];
+    total?: number;
+    /** card 'stay': one guest from Recent check-ins. */
+    code?: string;
+    guest?: string;
+    room?: string | null;
+    type?: string | null;
+    state?: string;
+    checked_in_at?: string | null;
+    expected_checkout_at?: string | null;
+    checked_out_at?: string | null;
+    lines?: { description: string; quantity: number; amount: number; status: string }[];
+    charged?: number;
+    balance?: number;
+    deposit_held?: number;
     room_types?: Line[];
     stay_options?: Line[];
     products?: Line[];
@@ -197,6 +213,48 @@ function stateTone(state?: string): { label: string; tone: 'ok' | 'neutral' | 'b
                     </li>
                 </ul>
             </section>
+        </template>
+
+        <!-- One stay -->
+        <template v-else-if="data.card === 'stay'">
+            <section>
+                <p class="text-[15px] font-semibold text-highlighted">Room {{ data.room }} · {{ data.guest }}</p>
+                <p class="mt-0.5 text-muted">{{ data.type }} · {{ data.code }}</p>
+                <div class="mt-2"><StatusLabel :tone="stateTone(data.state).tone" :label="stateTone(data.state).label" /></div>
+                <dl class="mt-3 space-y-1.5">
+                    <div class="flex justify-between"><dt class="text-muted">Checked in</dt><dd>{{ formatDateTime(data.checked_in_at, 'auto') }}</dd></div>
+                    <div v-if="data.checked_out_at" class="flex justify-between"><dt class="text-muted">Checked out</dt><dd>{{ formatDateTime(data.checked_out_at, 'auto') }}</dd></div>
+                    <div v-else class="flex justify-between"><dt class="text-muted">Due out</dt><dd>{{ formatDateTime(data.expected_checkout_at, 'auto') }}</dd></div>
+                </dl>
+            </section>
+            <section>
+                <h3 class="mb-2 text-[13px] font-semibold text-highlighted">What they availed</h3>
+                <ul class="divide-y divide-default rounded-lg border border-default">
+                    <li v-for="(l, i) in data.lines ?? []" :key="i" class="flex items-center justify-between gap-3 px-3 py-2" :class="l.status === 'reversed' ? 'text-dimmed line-through' : ''">
+                        <span>{{ l.description }}<span v-if="l.quantity > 1" class="text-muted"> × {{ l.quantity }}</span></span>
+                        <span class="tabular">{{ formatMoney(l.amount) }}</span>
+                    </li>
+                </ul>
+                <dl class="mt-3 space-y-1.5">
+                    <div class="flex justify-between font-semibold text-highlighted"><dt>Charged</dt><dd class="tabular">{{ formatMoney(data.charged ?? 0) }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-muted">Balance due</dt><dd class="tabular" :class="data.balance ? 'text-bad' : 'text-ok'">{{ formatMoney(data.balance ?? 0) }}</dd></div>
+                    <div v-if="data.deposit_held" class="flex justify-between"><dt class="text-muted">Deposit held</dt><dd class="tabular">{{ formatMoney(data.deposit_held) }}</dd></div>
+                </dl>
+            </section>
+        </template>
+
+        <!-- Rooms in use per night -->
+        <template v-else-if="data.card === 'nights'">
+            <p v-if="!data.nights?.length" class="text-muted">No nights recorded yet.</p>
+            <ul v-else class="space-y-2">
+                <li v-for="n in [...(data.nights ?? [])].reverse()" :key="n.date">
+                    <div class="flex justify-between">
+                        <span>{{ formatDateTime(`${n.date}T12:00:00+08:00`, 'businessDate') }}</span>
+                        <span class="text-muted tabular">{{ n.occupied }} of {{ data.total ?? 0 }} · {{ pct(n.occupied, data.total ?? 0) }}%</span>
+                    </div>
+                    <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated"><div class="h-full rounded-full bg-primary" :style="{ width: `${pct(n.occupied, data.total ?? 0)}%` }" /></div>
+                </li>
+            </ul>
         </template>
 
         <!-- Short and over -->
