@@ -289,7 +289,7 @@ CREATE TABLE room_status_logs (
   room_id BIGINT UNSIGNED NOT NULL,
   from_status VARCHAR(20) NOT NULL,
   to_status VARCHAR(20) NOT NULL,
-  reason VARCHAR(40) NOT NULL,                -- 'check_in','check_out','transfer_out','clean_start','clean_finish','admin','cancel'
+  reason VARCHAR(40) NOT NULL,                -- 'check_in','check_out','transfer_out','clean_start','clean_finish','clean_undo','admin','cancel'
   stay_id BIGINT UNSIGNED NULL,
   user_id BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL,

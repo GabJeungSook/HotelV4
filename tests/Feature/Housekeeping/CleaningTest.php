@@ -5,12 +5,15 @@ declare(strict_types=1);
 use App\Actions\Housekeeping\FinishCleaning;
 use App\Actions\Housekeeping\ResetCleaning;
 use App\Actions\Housekeeping\StartCleaning;
+use App\Actions\Housekeeping\UndoStartCleaning;
 use App\Actions\Stays\CheckOutGuest;
 use App\Enums\CleaningResult;
 use App\Enums\CleaningStatus;
 use App\Enums\CleaningTrigger;
 use App\Enums\RoomStatus;
+use App\Enums\RoomStatusReason;
 use App\Exceptions\ActionRefused;
+use App\Models\AuditLog;
 use App\Models\CleaningTask;
 use App\Models\Rate;
 use App\Models\RoomStatusLog;
@@ -21,6 +24,7 @@ use App\Queries\ReportScreenQuery;
 use App\Services\ReportService;
 use App\Support\Clock;
 use Database\Seeders\DatabaseSeeder;
+use Laravel\Sanctum\Sanctum;
 use Tests\Support\Hotel;
 
 /*
@@ -309,4 +313,57 @@ it('gives a reset clean a fresh deadline from the reset, so the next roomboy is 
     $this->travelClock(20);
     ($this->finish)($this->joy, $fresh);
     expect([$fresh->fresh()->is_late, $fresh->fresh()->penalty_amount])->toBe([false, null]);
+});
+
+it('undoes a mistaken start within 2 minutes: back in the queue at its place, same deadline, room uncleaned', function (): void {
+    $task = ($this->leave)('205');
+    $queuedAt = $task->queued_at->toDateTimeString();
+    $dueAt = $task->due_at->toDateTimeString();
+    ($this->start)($this->dodong, $task);
+    $this->travelClock(1);
+
+    app(UndoStartCleaning::class)->handle($this->dodong, $task);
+    $task->refresh();
+
+    expect([$task->status, $task->started_at, $task->cleaned_by])->toBe([CleaningStatus::Queued, null, null])
+        ->and($task->queued_at->toDateTimeString())->toBe($queuedAt)
+        ->and($task->due_at->toDateTimeString())->toBe($dueAt)
+        ->and(Hotel::room('205')->status)->toBe(RoomStatus::Uncleaned)
+        ->and(RoomStatusLog::query()->latest('id')->value('reason'))->toBe(RoomStatusReason::CleanUndo)
+        ->and(AuditLog::query()->where('action', 'cleaning.undo_start')->where('subject_id', $task->id)->exists())->toBeTrue();
+
+    // Free to start a room again, the same one included.
+    ($this->start)($this->dodong, $task->fresh());
+    expect($task->fresh()->status)->toBe(CleaningStatus::InProgress);
+});
+
+it('refuses the undo after 2 minutes, or by someone who is not cleaning the room', function (): void {
+    $task = ($this->leave)('205');
+    ($this->start)($this->dodong, $task);
+
+    expect(fn () => app(UndoStartCleaning::class)->handle($this->joy, $task))
+        ->toThrow(ActionRefused::class, 'You are not cleaning Room 205. Nothing was changed.');
+
+    $this->travelClock(3);
+
+    expect(fn () => app(UndoStartCleaning::class)->handle($this->dodong, $task))
+        ->toThrow(ActionRefused::class, 'Undo is only for the first 2 minutes. Finish Room 205, or ask an admin to reset it.')
+        ->and($task->fresh()->status)->toBe(CleaningStatus::InProgress);
+});
+
+it('undoes a start from the phone and the app, and tells the cleaning screen until when', function (): void {
+    $task = ($this->leave)('205');
+    ($this->start)($this->dodong, $task);
+
+    expect(app(CleaningQuery::class)->task($task->fresh())['task']['undo_until'])
+        ->toBe($task->fresh()->started_at->addSeconds(120)->toIso8601String());
+
+    $this->actingAs($this->dodong)->post("/housekeeping/{$task->id}/undo")->assertRedirect('/housekeeping');
+    expect(session('inertia.flash_data.toast.message'))->toBe('Start undone. Room 205 is back in the queue.');
+
+    ($this->start)($this->dodong, $task->fresh());
+    Sanctum::actingAs($this->dodong);
+    $this->postJson("/api/housekeeping/tasks/{$task->id}/undo")->assertOk()
+        ->assertJsonPath('message', 'Start undone. Room 205 is back in the queue.');
+    expect($task->fresh()->status)->toBe(CleaningStatus::Queued);
 });

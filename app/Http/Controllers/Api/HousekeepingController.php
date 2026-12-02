@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\Housekeeping\FinishCleaning;
 use App\Actions\Housekeeping\StartCleaning;
+use App\Actions\Housekeeping\UndoStartCleaning;
 use App\Enums\CleaningResult;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\FinishCleaningRequest;
@@ -40,6 +41,16 @@ final class HousekeepingController extends Controller
         $start->handle($this->user($request), $task);
 
         return response()->json($this->cleaning->task($task->refresh()));
+    }
+
+    /** "Undo start": a Start tapped by mistake, within 2 minutes. Returns the queue. */
+    public function undo(Request $request, CleaningTask $task, UndoStartCleaning $undo): JsonResponse
+    {
+        Gate::authorize('finish', $task);
+        $undo->handle($this->user($request), $task);
+        $room = $task->room()->value('number');
+
+        return response()->json(['message' => "Start undone. Room {$room} is back in the queue.", ...$this->cleaning->queue($this->user($request))]);
     }
 
     /** The cleaning screen: only the task this roomboy has in progress (policy 'finish'). */

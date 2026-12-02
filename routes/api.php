@@ -25,6 +25,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/history', [HousekeepingController::class, 'history'])->name('api.housekeeping.history');
         Route::post('/tasks/{task}/start', [HousekeepingController::class, 'start'])->whereNumber('task')->name('api.housekeeping.start');
         Route::get('/tasks/{task}', [HousekeepingController::class, 'show'])->whereNumber('task')->name('api.housekeeping.show');
+        Route::post('/tasks/{task}/undo', [HousekeepingController::class, 'undo'])->whereNumber('task')->name('api.housekeeping.undo');
         Route::post('/tasks/{task}/finish', [HousekeepingController::class, 'finish'])->whereNumber('task')->name('api.housekeeping.finish');
     });
 

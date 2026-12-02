@@ -1,6 +1,7 @@
 <!-- Mockup 33 -->
 <script setup lang="ts">
-import { useForm } from '@inertiajs/vue3';
+import { router, useForm } from '@inertiajs/vue3';
+import { useNow } from '@vueuse/core';
 import { computed, ref } from 'vue';
 import CleanTimer from '@/Components/CleanTimer.vue';
 import { formatDateTime } from '@/Composables/useDateTime';
@@ -13,7 +14,7 @@ import PhoneLayout from '@/Layouts/PhoneLayout.vue';
  * Maintenance with a note). The housekeeper cannot start another room until this one is finished.
  */
 const props = defineProps<{
-    task: { id: number; room: string; type: string | null; started_at: string | null; due_at: string };
+    task: { id: number; room: string; type: string | null; started_at: string | null; due_at: string; undo_until?: string | null };
     target_minutes: number;
     checklist: string[];
 }>();
@@ -23,6 +24,16 @@ const ticked = ref<Record<number, boolean>>({});
 const reporting = ref(false);
 const form = useForm({ result: 'ready' as 'ready' | 'problem', problem_note: '' });
 const error = computed(() => flash.value.error?.message);
+
+// "Undo start" for a Start tapped by mistake: only in the first 2 minutes (UndoStartCleaning).
+const now = useNow({ interval: 1000 });
+const undoLeft = computed(() => (props.task.undo_until ? Math.max(0, Math.ceil((Date.parse(props.task.undo_until) - now.value.getTime()) / 1000)) : 0));
+const undoing = ref(false);
+
+function undo(): void {
+    undoing.value = true;
+    router.post(route('housekeeping.undo', props.task.id), {}, { onFinish: () => (undoing.value = false) });
+}
 
 function finish(result: 'ready' | 'problem'): void {
     form.result = result;
@@ -58,6 +69,20 @@ function finish(result: 'ready' | 'problem'): void {
             @click="finish('ready')"
         />
         <UButton class="h-12 justify-center" size="xl" color="neutral" variant="ghost" block label="Report a problem in this room" @click="reporting = true" />
+        <UButton
+            v-if="undoLeft > 0"
+            class="h-12 justify-center"
+            size="xl"
+            color="neutral"
+            variant="outline"
+            block
+            icon="i-solar-undo-left-linear"
+            :label="`Wrong room? Undo start (${Math.floor(undoLeft / 60)}:${String(undoLeft % 60).padStart(2, '0')})`"
+            :loading="undoing"
+            :disabled="form.processing"
+            data-undo-start
+            @click="undo"
+        />
 
         <UModal v-model:open="reporting" title="Report a problem" :ui="{ content: 'max-w-[420px]' }">
             <template #body>

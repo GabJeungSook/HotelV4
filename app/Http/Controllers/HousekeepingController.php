@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Housekeeping\FinishCleaning;
 use App\Actions\Housekeeping\StartCleaning;
+use App\Actions\Housekeeping\UndoStartCleaning;
 use App\Enums\CleaningResult;
 use App\Http\Requests\FinishCleaningRequest;
 use App\Models\CleaningTask;
@@ -44,6 +45,16 @@ final class HousekeepingController extends Controller
         $start->handle($this->user($request), $task);
 
         return redirect()->route('housekeeping.show', $task);
+    }
+
+    /** "Undo start" (33): a Start tapped by mistake, within 2 minutes. */
+    public function undo(Request $request, CleaningTask $task, UndoStartCleaning $undo): RedirectResponse
+    {
+        Gate::authorize('finish', $task);
+        $undo->handle($this->user($request), $task);
+        Inertia::flash('toast', ['type' => 'info', 'message' => 'Start undone. Room '.$task->room()->value('number').' is back in the queue.']);
+
+        return redirect()->route('housekeeping.index');
     }
 
     /** The cleaning screen (33); a task that is no longer this user's goes back to the queue. */

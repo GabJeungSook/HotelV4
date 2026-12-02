@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Queries;
 
+use App\Actions\Housekeeping\UndoStartCleaning;
 use App\Enums\CleaningStatus;
 use App\Enums\CleaningTrigger;
 use App\Enums\Role;
@@ -166,6 +167,8 @@ final class CleaningQuery
                 'type' => $task->room?->roomType?->name,
                 'started_at' => $task->started_at?->toIso8601String(),
                 'due_at' => $task->due_at->toIso8601String(),
+                // "Undo start" shows until then (UndoStartCleaning).
+                'undo_until' => $task->started_at?->addSeconds(UndoStartCleaning::window())->toIso8601String(),
             ],
             'target_minutes' => $branch->cleaning_target_minutes,
             'checklist' => array_values((array) config('hotel.housekeeping.checklist', [])),

@@ -12,6 +12,7 @@ enum RoomStatusReason: string
     case TransferOut = 'transfer_out';
     case CleanStart = 'clean_start';
     case CleanFinish = 'clean_finish';
+    case CleanUndo = 'clean_undo';
     case Admin = 'admin';
     case Cancel = 'cancel';
 
@@ -23,6 +24,7 @@ enum RoomStatusReason: string
             self::TransferOut => 'Transfer out',
             self::CleanStart => 'Cleaning started',
             self::CleanFinish => 'Cleaning finished',
+            self::CleanUndo => 'Cleaning start undone',
             self::Admin => 'Admin',
             self::Cancel => 'Cancelled',
         };

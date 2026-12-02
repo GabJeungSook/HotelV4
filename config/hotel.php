@@ -84,6 +84,8 @@ return [
     'housekeeping' => [
         'online_minutes' => 2,
         'touch_seconds' => 60,
+        // A Start tapped by mistake can be undone by the cleaner this long after it (Gab, 2026-12-02).
+        'undo_start_seconds' => 120,
         'waiting_warn_minutes' => 30,
         'checklist' => ['Fresh sheets and towels', 'Bathroom', 'Trash', 'Remote and key on the table'],
     ],

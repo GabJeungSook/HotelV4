@@ -12,5 +12,6 @@ Route::middleware(['auth', 'role:housekeeper', 'module:housekeeping_enabled'])->
     Route::get('/housekeeping/history', [HousekeepingController::class, 'history'])->name('housekeeping.history');
     Route::post('/housekeeping/{task}/start', [HousekeepingController::class, 'start'])->whereNumber('task')->name('housekeeping.start');
     Route::get('/housekeeping/{task}', [HousekeepingController::class, 'show'])->whereNumber('task')->name('housekeeping.show');
+    Route::post('/housekeeping/{task}/undo', [HousekeepingController::class, 'undo'])->whereNumber('task')->name('housekeeping.undo');
     Route::post('/housekeeping/{task}/finish', [HousekeepingController::class, 'finish'])->whereNumber('task')->name('housekeeping.finish');
 });

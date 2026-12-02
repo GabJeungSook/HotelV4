@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
 import EmptyState from '@/Components/EmptyState.vue';
 import TaskCard from '@/Components/TaskCard.vue';
+import { useConfirmDialog } from '@/Composables/useConfirmDialog';
 import { formatDateTime } from '@/Composables/useDateTime';
 import { usePolling } from '@/Composables/usePolling';
 import { useShared } from '@/Composables/useShared';
@@ -45,7 +46,22 @@ const starting = ref<number | null>(null);
 const error = computed(() => flash.value.error?.message);
 const subtitle = computed(() => (props.tasks.length ? `${props.user_name} · ${props.online} ${props.online === 1 ? 'housekeeper' : 'housekeepers'} online` : props.user_name));
 
-function start(task: Task): void {
+const confirm = useConfirmDialog();
+
+// Asked first, so a Start tapped by mistake does not lock the roomboy to the wrong room
+// (Gab, 2026-12-02). One that slips through can still be undone for 2 minutes.
+async function start(task: Task): Promise<void> {
+    const ok = await confirm({
+        title: `Start cleaning Room ${task.room}?`,
+        description: 'You cannot start another room until you finish this one.',
+        confirmLabel: 'Start cleaning',
+        cancelLabel: 'Not yet',
+    });
+
+    if (!ok) {
+        return;
+    }
+
     starting.value = task.id;
     router.post(route('housekeeping.start', task.id), {}, { preserveScroll: true, onFinish: () => (starting.value = null) });
 }

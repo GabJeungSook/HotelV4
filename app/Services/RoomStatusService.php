@@ -44,7 +44,7 @@ final class RoomStatusService
         'cleaning' => [
             'available' => [RoomStatusReason::CleanFinish],
             'maintenance' => [RoomStatusReason::CleanFinish],
-            'uncleaned' => [RoomStatusReason::Admin],
+            'uncleaned' => [RoomStatusReason::Admin, RoomStatusReason::CleanUndo],
         ],
         'maintenance' => [
             'available' => [RoomStatusReason::Admin],
