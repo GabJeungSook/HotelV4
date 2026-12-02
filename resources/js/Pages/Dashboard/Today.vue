@@ -35,6 +35,8 @@ const props = defineProps<{
         overdue_rooms: string[];
         unpaid_rooms: string[];
         unpaid_stay_id: number | null;
+        unpaid_list: { stay_id: number; room: string; guest: string }[];
+        holds_list: { stay_id: number; room: string; guest: string; expires_at: string | null }[];
         first_hold_expires_at: string | null;
         leaving: Row[];
         arriving: { id: number; at: string | null; guest: string; room: string; kind: string; quantity: number | null }[];
@@ -65,19 +67,57 @@ const { props: sharedProps } = useShared();
 // Rows and the Arriving card open the reservations list (57) when the module is on.
 const reservations = computed(() => !!sharedProps.value.branch?.modules?.reservations_enabled);
 
+// Clicking a card lists the guests behind its number in a side sheet (Gab, 2026-12-02).
+type Card = 'arriving' | 'due_soon' | 'overdue' | 'unpaid' | 'holds';
+const openCard = ref<Card | null>(null);
+const sheetOpen = ref(false);
+function select(card: Card): void {
+    openCard.value = card;
+    sheetOpen.value = true;
+}
+const CARD_TITLE: Record<Card, string> = { arriving: 'Arriving today', due_soon: 'Due out soon', overdue: 'Overdue', unpaid: 'Unpaid', holds: 'Kiosk holds' };
+
+/** The rows of the opened card: room, guest, a short note, and where a click goes. */
+const sheetRows = computed<{ key: string; room: string; guest: string; note: string; tone?: 'bad' | 'warn'; href: string }[]>(() => {
+    const t = props.today;
+
+    switch (openCard.value) {
+        case 'arriving':
+            return t.arriving.map((a) => ({
+                key: `a${a.id}`,
+                room: a.room,
+                guest: a.guest,
+                note: [formatDateTime(a.at, 'time'), stayText(a.kind, a.quantity)].filter(Boolean).join(' · '),
+                href: reservations.value ? route('reservations.index') : route('board'),
+            }));
+        case 'due_soon':
+            return t.leaving.filter((r) => r.minutes >= 0).map((r) => ({ key: `d${r.stay_id}`, room: r.room, guest: r.guest, note: `out in ${formatDuration(r.minutes, 'min')}`, tone: 'warn' as const, href: route('stays.show', r.stay_id) }));
+        case 'overdue':
+            return t.leaving.filter((r) => r.minutes < 0).map((r) => ({ key: `o${r.stay_id}`, room: r.room, guest: r.guest, note: `${formatDuration(-r.minutes, 'min')} over`, tone: 'bad' as const, href: route('stays.show', r.stay_id) }));
+        case 'unpaid':
+            return t.unpaid_list.map((u) => ({ key: `u${u.stay_id}`, room: u.room, guest: u.guest, note: 'has a balance', href: route('stays.show', u.stay_id) }));
+        case 'holds':
+            return t.holds_list.map((h) => ({ key: `h${h.stay_id}`, room: h.room, guest: h.guest, note: `hold ends ${formatDateTime(h.expires_at, 'time')}`, href: route('stays.confirm', h.stay_id) }));
+        default:
+            return [];
+    }
+});
+const EMPTY: Record<Card, string> = {
+    arriving: 'No reservations arrive today.',
+    due_soon: 'Nobody is due out soon.',
+    overdue: 'No room is overdue.',
+    unpaid: 'Every guest in house is settled.',
+    holds: 'No kiosk holds right now.',
+};
+
 const cards = computed<StatCardProps[]>(() => {
     const c = props.today.counts;
 
     return [
-        { label: 'Arriving', value: c.arriving, sub: 'reservations', to: reservations.value ? route('reservations.index') : undefined },
-        { label: 'Due out soon', value: c.due_soon, sub: c.due_soon ? list(props.today.due_soon_rooms) : `next ${props.today.due_soon_minutes} min`, to: route('board') },
-        { label: 'Overdue', value: c.overdue, sub: c.overdue ? `Room ${list(props.today.overdue_rooms, 2)}` : 'none', tone: c.overdue ? 'bad' : 'default', to: route('board') },
-        {
-            label: 'Unpaid',
-            value: c.unpaid,
-            sub: c.unpaid ? `Room ${list(props.today.unpaid_rooms, 2)}` : 'all settled',
-            to: props.today.unpaid_stay_id ? route('stays.show', props.today.unpaid_stay_id) : undefined,
-        },
+        { label: 'Arriving', value: c.arriving, sub: 'reservations', onSelect: () => select('arriving') },
+        { label: 'Due out soon', value: c.due_soon, sub: c.due_soon ? list(props.today.due_soon_rooms) : `next ${props.today.due_soon_minutes} min`, onSelect: () => select('due_soon') },
+        { label: 'Overdue', value: c.overdue, sub: c.overdue ? `Room ${list(props.today.overdue_rooms, 2)}` : 'none', tone: c.overdue ? 'bad' : 'default', onSelect: () => select('overdue') },
+        { label: 'Unpaid', value: c.unpaid, sub: c.unpaid ? `Room ${list(props.today.unpaid_rooms, 2)}` : 'all settled', onSelect: () => select('unpaid') },
     ];
 });
 // Kiosk holds sits in the right column, above Leaving soon, so the two line up.
@@ -85,7 +125,7 @@ const kioskCard = computed<StatCardProps>(() => ({
     label: 'Kiosk holds',
     value: props.today.counts.holds,
     sub: holdLeft.value !== null ? `${formatDuration(holdLeft.value, 'countdown')} left` : 'none',
-    to: route('board'),
+    onSelect: () => select('holds'),
 }));
 
 /** The timeline shows one floor at a time (segments) and can narrow to one kind of room. */
@@ -215,5 +255,19 @@ const stayText = (kind: string, q: number | null) => (q === null ? '' : formatSt
             </div>
         </div>
         <p class="mt-3.5 text-xs text-muted">Counts and names only. Sales and drawer amounts are never shown to the front desk while a shift is open.</p>
+        <USlideover v-model:open="sheetOpen" side="right" :title="openCard ? CARD_TITLE[openCard] : ''" :description="openCard ? `${sheetRows.length} ${sheetRows.length === 1 ? 'room' : 'rooms'}` : undefined" :ui="{ content: 'max-w-[420px]' }">
+            <template #body>
+                <p v-if="openCard && sheetRows.length === 0" class="py-6 text-center text-sm text-muted">{{ EMPTY[openCard] }}</p>
+                <ul v-else class="divide-y divide-default rounded-lg border border-default text-[13.5px]" data-today-sheet>
+                    <li v-for="r in sheetRows" :key="r.key">
+                        <Link :href="r.href" class="hm-focus flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-elevated" @click="sheetOpen = false">
+                            <span class="min-w-0 truncate"><b class="tabular text-highlighted">{{ r.room }}</b> · {{ r.guest }}</span>
+                            <StatusLabel v-if="r.tone" :tone="r.tone" :label="r.note" />
+                            <span v-else class="shrink-0 text-muted">{{ r.note }}</span>
+                        </Link>
+                    </li>
+                </ul>
+            </template>
+        </USlideover>
     </FrontDeskLayout>
 </template>

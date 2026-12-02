@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Actions\Shifts\JoinShift;
 use App\Actions\Stays\AddCharges;
+use App\Actions\Stays\HoldRoom;
+use App\Enums\StayKind;
+use App\Models\RoomType;
 use App\Models\ShiftMember;
 use App\Models\ShiftSession;
 use Database\Seeders\DatabaseSeeder;
@@ -139,6 +142,21 @@ it('shows Today (62) with counts and names', function (): void {
             ->where('today.leaving.0.guest', 'Elena Cruz')
             ->where('today.leaving.0.minutes', 20)
             ->where('today.rooms.vacant', 44));
+});
+
+it('lists the guests behind the Unpaid and Kiosk holds cards on Today, names only', function (): void {
+    Hotel::openShift();
+    $stay = Hotel::checkIn('205', guest: 'Elena Cruz');
+    app(AddCharges::class)->handle(Hotel::frontdesk(), $stay, [Hotel::product('Cup noodles')->id => 1]);
+    $hold = app(HoldRoom::class)->handle(
+        Hotel::user('kiosk-gensan-1'), RoomType::query()->where('name', 'Deluxe')->value('id'), StayKind::Hourly, 6, 'Carlo Dumandan', null, 'hold-1',
+    );
+
+    $this->actingAs(Hotel::frontdesk())->get('/today')->assertInertia(fn (Assert $page) => $page
+        ->where('today.unpaid_list', [['stay_id' => $stay->id, 'room' => '205', 'guest' => 'Elena Cruz']])
+        ->where('today.holds_list.0.stay_id', $hold->id)
+        ->where('today.holds_list.0.guest', 'Carlo Dumandan')
+        ->where('today.holds_list.0.room', $hold->room?->number));
 });
 
 it('sends no money to the front desk on Today, and no expected cash or collected figures anywhere in the shared props', function (): void {

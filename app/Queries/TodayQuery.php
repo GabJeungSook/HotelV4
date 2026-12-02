@@ -64,13 +64,15 @@ final class TodayQuery
         });
 
         $unpaid = $this->unpaidRooms($inHouse->pluck('id')->all(), $inHouse->pluck('room_number', 'id')->all());
+        $guestNames = $inHouse->pluck('guest_name', 'id');
 
         $holds = Stay::query()->withoutGlobalScopes()
             ->where('branch_id', $branchId)
             ->where('state', StayState::Held)
             ->where('hold_expires_at', '>', $now)
             ->orderBy('hold_expires_at')
-            ->get(['id', 'hold_expires_at']);
+            ->get(['id', 'guest_name', 'room_id', 'hold_expires_at']);
+        $holdRooms = Room::query()->withoutGlobalScopes()->whereIn('id', $holds->pluck('room_id')->filter())->pluck('number', 'id');
 
         [$dayStart, $dayEnd] = $this->localDay();
         $arrivals = Stay::query()->withoutGlobalScopes()
@@ -107,6 +109,14 @@ final class TodayQuery
             'overdue_rooms' => array_map(static fn (array $r): string => $r['room'], $overdue),
             'unpaid_rooms' => array_values($unpaid),
             'unpaid_stay_id' => array_key_first($unpaid),
+            // The lists behind the cards, opened by clicking one (Gab, 2026-12-02). No amounts.
+            'unpaid_list' => array_map(fn (int $id, string $room): array => ['stay_id' => $id, 'room' => $room, 'guest' => (string) ($guestNames[$id] ?? '')], array_keys($unpaid), array_values($unpaid)),
+            'holds_list' => array_values($holds->map(fn (Stay $h): array => [
+                'stay_id' => $h->id,
+                'room' => (string) ($holdRooms[$h->room_id] ?? ''),
+                'guest' => $h->guest_name,
+                'expires_at' => $h->hold_expires_at?->toIso8601String(),
+            ])->all()),
             'first_hold_expires_at' => $holds->first()?->hold_expires_at?->toIso8601String(),
             'leaving' => $leaving,
             'arriving' => array_values($arrivals->map(fn (Stay $s): array => [

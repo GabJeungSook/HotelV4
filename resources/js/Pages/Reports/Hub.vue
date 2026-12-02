@@ -39,6 +39,15 @@ const day = computed(() => formatDateTime(`${props.check.date}T12:00:00+08:00`, 
 <template>
     <BackOfficeLayout current="reports" :title="`Reports · ${branch.name.replace(/^Hotel /, '')}`">
         <Head title="Reports" />
+        <!-- Last night's check first: it says whether the figures below can be trusted (Gab, 2026-12-02). -->
+        <div class="mb-4 empty:hidden [&>*:first-child]:mt-0">
+            <CheckResult
+                :checked="check.checked"
+                :differences="check.differences"
+                :pass-text="`Last night's check passed: shift totals, daily totals and drawer cash all agree for ${day}.`"
+                :idle-text="`No closed shift on ${day} to check.`"
+            />
+        </div>
         <div class="grid grid-cols-3 gap-4 max-[900px]:grid-cols-2 max-[560px]:grid-cols-1">
             <Link
                 v-for="card in cards"
@@ -57,11 +66,5 @@ const day = computed(() => formatDateTime(`${props.check.date}T12:00:00+08:00`, 
             </Link>
         </div>
 
-        <CheckResult
-            :checked="check.checked"
-            :differences="check.differences"
-            :pass-text="`Last night's check passed: shift totals, daily totals and drawer cash all agree for ${day}.`"
-            :idle-text="`No closed shift on ${day} to check.`"
-        />
     </BackOfficeLayout>
 </template>
