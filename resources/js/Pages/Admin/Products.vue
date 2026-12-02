@@ -1,5 +1,6 @@
 <!-- Mockup 48 -->
 <script setup lang="ts">
+import EditButton from '@/Components/EditButton.vue';
 import type { UseFormSubmitOptions } from '@inertiajs/core';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
@@ -191,7 +192,7 @@ const valid = computed(() => {
                         <td><span :class="p.tracks_stock ? 'font-medium text-ok' : 'text-muted'">{{ p.tracks_stock ? 'Yes' : 'No' }}</span></td>
                         <td class="num text-right">{{ p.tracks_stock ? p.low_stock_at : '—' }}</td>
                         <td><span :class="p.is_active ? 'font-medium text-ok' : 'font-medium text-bad'">{{ p.is_active ? 'Yes' : 'No' }}</span></td>
-                        <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="edit(p)" /></td>
+                        <td class="text-right"><EditButton @click="edit(p)" /></td>
                     </tr>
                 </tbody>
             </table>

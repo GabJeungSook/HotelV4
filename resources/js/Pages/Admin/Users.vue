@@ -1,5 +1,6 @@
 <!-- Mockup 47 -->
 <script setup lang="ts">
+import EditButton from '@/Components/EditButton.vue';
 import type { UseFormSubmitOptions } from '@inertiajs/core';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
@@ -166,7 +167,7 @@ const isMe = computed(() => editing.value !== null && editing.value.id === me.va
                         <td :class="u.pin === false ? 'text-bad' : ''">{{ u.pin === null ? '—' : u.pin ? 'Set' : 'Not set' }}</td>
                         <td>{{ u.floors.length ? u.floors.join(', ') : '—' }}</td>
                         <td><StatusLabel :tone="u.is_active ? 'ok' : 'neutral'" :label="u.is_active ? 'Active' : 'Deactivated'" /></td>
-                        <td class="text-right"><UButton color="neutral" variant="ghost" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="edit(u)" /></td>
+                        <td class="text-right"><EditButton @click="edit(u)" /></td>
                     </tr>
                 </tbody>
             </table>

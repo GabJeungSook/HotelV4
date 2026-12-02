@@ -13,7 +13,7 @@ import { formatDateTime, formatDuration } from '@/Composables/useDateTime';
 import { formatMoney } from '@/Composables/useMoney';
 import { shortName, useShared } from '@/Composables/useShared';
 import FrontDeskLayout from '@/Layouts/FrontDeskLayout.vue';
-import { type Tone, toneFill, toneTextClass } from '@/types/ui';
+import type { Tone } from '@/types/ui';
 import AddCharge, { type Product } from './AddCharge.vue';
 import AddDeposit from './AddDeposit.vue';
 import TakePayment from './TakePayment.vue';
@@ -201,12 +201,8 @@ function lineMenu(line: Line) {
 <template>
     <FrontDeskLayout current="board" :title="`Room ${stay.room ?? ''} · ${stay.guest_name}`">
         <div class="mb-5 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-sm">
-            <span class="inline-flex items-center gap-1.5 font-semibold" :class="toneTextClass[stateLabel.tone]">
-                <span class="size-2 rounded-full" :style="{ backgroundColor: toneFill[stateLabel.tone] }" aria-hidden="true" />{{ stateLabel.label }}
-            </span>
-            <span v-if="timeChip" class="inline-flex items-center gap-1.5 font-semibold" :class="toneTextClass[timeChip.tone]">
-                <span class="size-2 rounded-full" :style="{ backgroundColor: toneFill[timeChip.tone] }" aria-hidden="true" />{{ timeChip.label }}
-            </span>
+            <StatusLabel :tone="stateLabel.tone" :label="stateLabel.label" />
+            <StatusLabel v-if="timeChip" :tone="timeChip.tone" :label="timeChip.label" />
             <span class="mx-0.5 h-4 w-px bg-(--hm-line-strong)" aria-hidden="true" />
             <span class="font-semibold text-highlighted">{{ stay.type }}</span>
             <span class="text-dimmed">·</span>

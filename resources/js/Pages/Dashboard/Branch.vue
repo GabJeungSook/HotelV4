@@ -3,6 +3,7 @@
 import { router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 import AttentionList, { type AttentionRow } from '@/Components/AttentionList.vue';
+import DashboardBreakdown, { type Breakdown } from '@/Components/DashboardBreakdown.vue';
 import StackedBars from '@/Components/Charts/StackedBars.vue';
 import DateRange from '@/Components/DateRange.vue';
 import FilterSelect from '@/Components/FilterSelect.vue';
@@ -53,6 +54,8 @@ const props = defineProps<{
         open: string | null;
     };
     attention?: { rows: AttentionRow[]; more: string | null };
+    /** The opened KPI card's breakdown, sent only when asked for (Gab, 2026-12-02). */
+    breakdown?: Breakdown | [];
 }>();
 
 const groups = ['kpis', 'charts', 'overview', 'recent', 'calendar', 'attention'];
@@ -98,6 +101,25 @@ watch(band, (b) => visit({ band: b === 'all' ? null : b }, ['calendar', 'filters
 const deskItems = computed(() => [{ value: 'all', label: 'All front desks' }, ...(props.calendar?.desks ?? [])]);
 const bandItems = computed(() => [{ value: 'all', label: 'All' }, ...(props.calendar?.periods ?? []).map((p) => ({ value: p, label: p }))]);
 
+// Clicking a KPI card opens what it is made of, for the same period, in a side sheet.
+type Card = 'sales' | 'occupancy' | 'inout';
+const openCard = ref<Card | null>(null);
+const sheetOpen = ref(false);
+const loadingCard = ref(false);
+const CARD_TITLE: Record<Card, string> = { sales: 'Sales breakdown', occupancy: 'Occupancy now', inout: 'Check-ins and check-outs' };
+const detail = computed<Breakdown | null>(() => {
+    const b = props.breakdown;
+
+    return b && !Array.isArray(b) && b.card === openCard.value ? b : null;
+});
+
+function select(card: Card): void {
+    openCard.value = card;
+    sheetOpen.value = true;
+    loadingCard.value = true;
+    router.reload({ only: ['breakdown'], data: { card }, onFinish: () => (loadingCard.value = false) });
+}
+
 const cards = computed<StatCardProps[]>(() => {
     const k = props.kpis;
     if (!k) {
@@ -114,17 +136,20 @@ const cards = computed<StatCardProps[]>(() => {
             : {
             label: `Sales ${t.period}`,
             value: formatMoney(t.sales, 'whole'),
+            onSelect: () => select('sales'),
             ...changeCard(t.change, t.compared_with, t.previous === null ? undefined : `vs ${formatMoney(t.previous, 'whole')} ${t.compared_with.replace(/^vs /, '')}`),
         },
         {
             label: 'Occupancy now',
             value: `${occ}%`,
+            onSelect: () => select('occupancy'),
             sub: `${k.rooms.occupied} of ${k.rooms.total} rooms`,
             ...(since === null || since === 0 ? {} : { change: `${since > 0 ? '+' : '−'}${Math.abs(since)} since last night`, trend: since > 0 ? ('up' as const) : ('down' as const) }),
         },
         {
             label: `In · out ${t.period}`,
             value: `${t.checkins} · ${t.checkouts}`,
+            onSelect: () => select('inout'),
             sub: t.from_last_night === null ? undefined : `${t.from_last_night} from last night`,
         },
     ];
@@ -252,5 +277,10 @@ const weekLabel = computed(() => (props.calendar ? formatDateRange(`${props.cale
                 <AttentionList :rows="attention?.rows ?? []" :loading="!attention" :limit="5" :more-route="attention?.more ?? undefined" />
             </div>
         </div>
+        <USlideover v-model:open="sheetOpen" side="right" :title="openCard ? CARD_TITLE[openCard] : ''" :description="kpis ? `${branch.name} · ${openCard === 'occupancy' ? 'right now' : kpis.totals.period}` : undefined" :ui="{ content: 'max-w-[460px]' }">
+            <template #body>
+                <DashboardBreakdown :data="detail" :loading="loadingCard" />
+            </template>
+        </USlideover>
     </BackOfficeLayout>
 </template>

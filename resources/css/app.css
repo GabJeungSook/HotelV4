@@ -137,6 +137,18 @@
     --hm-accent: #b7791f;
     --hm-accent-50: #fbf1dc;
 
+    /* Solid status pills and the amber Edit button (Gab, 2026-12-02). */
+    --hm-pill-ok: #13955f;
+    --hm-pill-bad: #d92d20;
+    --hm-pill-warn: #fbcb3a;
+    --hm-pill-warn-ink: #3b2a00;
+    --hm-pill-info: #475467;
+    --hm-pill-neutral: #e4e7ec;
+    --hm-pill-neutral-ink: #344054;
+    --hm-amber: #f5b301;
+    --hm-amber-hover: #e0a300;
+    --hm-amber-ink: #2e2100;
+
     --hm-ok: #067647;
     --hm-ok-50: #ecfdf3;
     --hm-ok-line: #abefc6;
@@ -255,6 +267,17 @@
     --hm-focus: #143049;
     --hm-accent: #e0a94a;
     --hm-accent-50: #2e2410;
+
+    --hm-pill-ok: #1f9e6a;
+    --hm-pill-bad: #e5484d;
+    --hm-pill-warn: #f5c542;
+    --hm-pill-warn-ink: #2a1f00;
+    --hm-pill-info: #5b6577;
+    --hm-pill-neutral: #2b3340;
+    --hm-pill-neutral-ink: #d0d5dd;
+    --hm-amber: #f5b301;
+    --hm-amber-hover: #ffc53d;
+    --hm-amber-ink: #2e2100;
 
     --hm-ok: #6ad39b;
     --hm-ok-50: #0f2a1e;

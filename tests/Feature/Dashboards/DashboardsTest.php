@@ -244,3 +244,41 @@ it('hides live sales from a supervisor who took money on the open shift, as repo
         ->loadDeferredProps('cards', fn (Assert $reload) => $reload->where('totals.sales', 120000)));
     $this->actingAs(Hotel::user('ramil.ortega'))->get('/dashboard')->assertInertia(fn (Assert $page) => $page->where('blind', false));
 });
+
+it('opens each KPI card\'s breakdown on request, from the summaries and live state (Gab, 2026-12-02)', function (): void {
+    Hotel::openShift();
+    $a = Hotel::checkIn('101', 6, guest: 'Ramon Villaflor');
+    Hotel::checkIn('201', 12, guest: 'Liza Mae Tan');
+    app(AddCharges::class)->handle(Hotel::frontdesk(), $a, [Hotel::product('Coke in can')->id => 2], 'k-1');
+    app(RebuildSummaries::class)->run();
+    $admin = Hotel::user('ramil.ortega');
+    $coke = Hotel::product('Coke in can')->price_amount->centavos() * 2;
+
+    // Not sent until a card is opened.
+    $this->actingAs($admin)->get('/dashboard')->assertInertia(fn (Assert $page) => $page->missing('breakdown'));
+
+    $this->actingAs($admin)->get('/dashboard?card=sales')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload
+            ->where('breakdown.card', 'sales')
+            ->where('breakdown.totals.net', 35000 + 65000 + $coke)
+            ->where('breakdown.room_types', [['label' => 'Deluxe', 'quantity' => 1, 'amount' => 65000], ['label' => 'Standard', 'quantity' => 1, 'amount' => 35000]])
+            ->where('breakdown.products.0', ['label' => 'Coke in can', 'quantity' => 2, 'amount' => $coke])
+            ->where('breakdown.staff.0.name', 'Jessa Mae Dela Cruz')));
+
+    $this->actingAs($admin)->get('/dashboard?card=occupancy')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload
+            ->where('breakdown.rooms.occupied', 2)
+            ->has('breakdown.in_house', 2)
+            ->where('breakdown.in_house.0.guest', 'Ramon Villaflor')));
+
+    $this->actingAs($admin)->get('/dashboard?card=inout')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload
+            ->where('breakdown.checkins', 2)
+            ->has('breakdown.arrivals', 2)
+            ->has('breakdown.departures', 0)));
+
+    // A supervisor who took money on the open shift stays blind to the sales breakdown (rule 9).
+    Hotel::checkIn('105', 6, by: Hotel::supervisor());
+    $this->actingAs(Hotel::supervisor())->get('/dashboard?card=sales')->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly('breakdown', fn (Assert $reload) => $reload->where('breakdown', ['card' => 'sales', 'blind' => true])));
+});

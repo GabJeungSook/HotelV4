@@ -325,6 +325,129 @@ final class DashboardService
             ])->values()->all();
     }
 
+    /* --------------------------------------------------------- card details */
+
+    /**
+     * What a KPI card is made of, opened by clicking it (Gab, 2026-12-02). Sales come from the
+     * summary tables for the period (rule 8); occupancy is live room state; in · out lists the
+     * guests whose check-in or check-out shift falls in the period (bounded, at most 100 each).
+     *
+     * @return array<string, mixed>
+     */
+    public function breakdown(string $card, int $branchId, Period $p): array
+    {
+        $periods = [$branchId => $p];
+
+        return match ($card) {
+            'sales' => $this->salesBreakdown($periods),
+            'occupancy' => $this->occupancyBreakdown($branchId),
+            'inout' => $this->inOutBreakdown($branchId, $p),
+            default => [],
+        };
+    }
+
+    /**
+     * @param  array<int, Period>  $periods
+     * @return array<string, mixed>
+     */
+    private function salesBreakdown(array $periods): array
+    {
+        $first = reset($periods) ?: Period::of('today', $this->clock->localDate());
+        $totals = $this->sum('daily_summaries', $periods, 'from', 'to', [
+            'gross' => 'gross_sales_amount', 'discount' => 'discount_amount', 'net' => 'net_sales_amount',
+            'rooms' => 'room_sales_amount', 'extras' => 'other_sales_amount', 'collected' => 'collected_amount', 'refunds' => 'refund_amount',
+        ]);
+        $lines = fn (string $section, int $limit = 50): array => $this->rangeQuery('daily_report_lines', $periods, 'from', 'to')
+            ->where('section', $section)->groupBy('label')
+            ->selectRaw('label, COALESCE(SUM(quantity), 0) AS qty, COALESCE(SUM(amount), 0) AS amount')
+            ->orderByDesc('amount')->limit($limit)->get()
+            ->map(fn (object $r): array => ['label' => (string) $r->label, 'quantity' => (int) $r->qty, 'amount' => (int) $r->amount])
+            ->filter(fn (array $r): bool => $r['amount'] !== 0 || $r['quantity'] !== 0)->values()->all();
+        $methods = $this->rangeQuery('daily_payment_summaries', $periods, 'from', 'to')->groupBy('method')
+            ->selectRaw('method, COALESCE(SUM(payment_count), 0) AS n, COALESCE(SUM(amount), 0) AS amount, COALESCE(SUM(refund_amount), 0) AS refunds')
+            ->orderByDesc('amount')->get()
+            ->map(fn (object $r): array => ['method' => (string) $r->method, 'count' => (int) $r->n, 'amount' => (int) $r->amount, 'refunds' => (int) $r->refunds])->all();
+        $staffRows = $this->rangeQuery('daily_payment_summaries', $periods, 'from', 'to')->groupBy('user_id')
+            ->selectRaw('user_id, COALESCE(SUM(payment_count), 0) AS n, COALESCE(SUM(amount - refund_amount), 0) AS amount')
+            ->orderByDesc('amount')->get();
+        $names = User::query()->withoutGlobalScopes()->whereIn('id', $staffRows->pluck('user_id'))->pluck('name', 'id');
+        $staff = $staffRows->map(fn (object $r): array => ['name' => (string) ($names[(int) $r->user_id] ?? 'Unknown'), 'count' => (int) $r->n, 'amount' => (int) $r->amount])->values()->all();
+
+        return [
+            'card' => 'sales',
+            'period' => $first->words(),
+            'totals' => $totals,
+            'room_types' => $lines('room_type'),
+            'stay_options' => $lines('stay_option'),
+            'products' => $lines('product', 10),
+            'discounts' => $lines('discount'),
+            'methods' => $methods,
+            'staff' => $staff,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function occupancyBreakdown(int $branchId): array
+    {
+        $rooms = fn (string $groupColumn, string $join, string $label) => Room::query()->withoutGlobalScopes()
+            ->join($join, "{$join}.id", '=', "rooms.{$groupColumn}")
+            ->where('rooms.branch_id', $branchId)->where('rooms.is_active', true)
+            ->groupBy("{$join}.id")
+            ->selectRaw("{$label} AS label, COUNT(*) AS total, SUM(rooms.status = ?) AS occupied", [RoomStatus::Occupied->value])
+            ->orderBy("{$join}.id")->get()
+            ->map(fn (Room $r): array => ['label' => (string) $r->getAttribute('label'), 'total' => (int) $r->getAttribute('total'), 'occupied' => (int) $r->getAttribute('occupied')])
+            ->values()->all();
+        $inHouse = Stay::query()->withoutGlobalScopes()
+            ->join('rooms', 'rooms.id', '=', 'stays.room_id')->join('room_types', 'room_types.id', '=', 'rooms.room_type_id')
+            ->where('stays.branch_id', $branchId)->where('stays.state', StayState::CheckedIn)
+            ->orderBy('stays.expected_checkout_at')->limit(100)
+            ->get(['stays.id', 'stays.guest_name', 'stays.expected_checkout_at', 'rooms.number as room_number', 'room_types.name as type_name'])
+            ->map(fn (Stay $s): array => [
+                'stay_id' => $s->id,
+                'room' => (string) $s->getAttribute('room_number'),
+                'type' => (string) $s->getAttribute('type_name'),
+                'guest' => $s->guest_name,
+                'out' => $s->expected_checkout_at?->toIso8601String(),
+            ])->values()->all();
+
+        return [
+            'card' => 'occupancy',
+            'rooms' => $this->roomsNow([$branchId]),
+            'floors' => $rooms('floor_id', 'floors', "COALESCE(NULLIF(floors.label, ''), CONCAT('Floor ', floors.number))"),
+            'types' => $rooms('room_type_id', 'room_types', 'room_types.name'),
+            'in_house' => $inHouse,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function inOutBreakdown(int $branchId, Period $p): array
+    {
+        $list = fn (string $shiftColumn, string $atColumn) => Stay::query()->withoutGlobalScopes()
+            ->join('shift_sessions', 'shift_sessions.id', '=', "stays.{$shiftColumn}")
+            ->join('rooms', 'rooms.id', '=', 'stays.room_id')
+            ->where('stays.branch_id', $branchId)->whereBetween('shift_sessions.business_date', [$p->from, $p->to])
+            ->orderByDesc("stays.{$atColumn}")->limit(100)
+            ->get(['stays.id', 'stays.guest_name', 'stays.state', "stays.{$atColumn} as at", 'rooms.number as room_number', 'shift_sessions.period_name as shift'])
+            ->map(fn (Stay $s): array => [
+                'stay_id' => $s->id,
+                'room' => (string) $s->getAttribute('room_number'),
+                'guest' => $s->guest_name,
+                'state' => $s->state->value,
+                'shift' => (string) $s->getAttribute('shift'),
+                'at' => $s->getAttribute('at') === null ? null : CarbonImmutable::parse((string) $s->getAttribute('at'), 'UTC')->toIso8601String(),
+            ])->values()->all();
+        $counts = $this->sum('daily_summaries', [$branchId => $p], 'from', 'to', ['checkins' => 'checkins', 'checkouts' => 'checkouts']);
+
+        return [
+            'card' => 'inout',
+            'period' => $p->words(),
+            'checkins' => $counts['checkins'],
+            'checkouts' => $counts['checkouts'],
+            'arrivals' => $list('checkin_shift_id', 'checked_in_at'),
+            'departures' => $list('checkout_shift_id', 'checked_out_at'),
+        ];
+    }
+
     /* ------------------------------------------------------------ live state */
 
     /**

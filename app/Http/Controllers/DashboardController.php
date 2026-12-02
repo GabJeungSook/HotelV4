@@ -33,6 +33,9 @@ final class DashboardController extends Controller
     /** The period of the Sales overview card, chosen on the card itself (mockup v6). */
     public const OVERVIEW = ['today', 'week', 'month'];
 
+    /** The KPI cards that open a breakdown. */
+    public const CARDS = ['sales', 'occupancy', 'inout'];
+
     public function index(Request $request, CurrentBranch $branches, DashboardService $dash, AttentionList $attention, Clock $clock, ShiftCalendarQuery $calendar): Response
     {
         /** @var User $user */
@@ -74,6 +77,18 @@ final class DashboardController extends Controller
             'overview' => Inertia::defer(fn (): array => $blind ? [] : $dash->salesOverview($dash->periods([$branch->id], $overview), $methods), 'overview'),
             'recent' => Inertia::defer(fn (): array => ['rows' => $dash->recentCheckins($branch->id)], 'recent'),
             'calendar' => Inertia::defer(fn (): array => $calendar->week($branch->id, $request->query('week') === null ? null : (string) $request->query('week'), $desk, $band), 'calendar'),
+            // A KPI card opened (Gab, 2026-12-02): only sent when the page asks for it.
+            'breakdown' => Inertia::optional(function () use ($request, $dash, $branch, $periods, $blind): array {
+                $card = (string) $request->query('card', '');
+
+                if (! in_array($card, self::CARDS, true)) {
+                    return [];
+                }
+
+                return $card === 'sales' && $blind
+                    ? ['card' => 'sales', 'blind' => true]
+                    : $dash->breakdown($card, $branch->id, $periods()[$branch->id]);
+            }),
             'attention' => Inertia::defer(fn (): array => [
                 // One more than shown, so the card knows to offer "View all" (49).
                 'rows' => array_slice($attention->rows([$branch->id], $user), 0, 6),

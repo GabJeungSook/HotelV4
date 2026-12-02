@@ -1,5 +1,6 @@
 <!-- Mockup: none (owner accounts, APP_FLOW §8.2: table and form of screen 47) -->
 <script setup lang="ts">
+import EditButton from '@/Components/EditButton.vue';
 import { Head, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import PageHeader from '@/Components/PageHeader.vue';
@@ -105,7 +106,7 @@ function save(): void {
                         <td><span class="text-[12.5px]" :class="roleText.owner">Superadmin</span></td>
                         <td>{{ a.last_seen_at ? formatDateTime(a.last_seen_at, 'dayTime') : '—' }}</td>
                         <td><StatusLabel :tone="a.is_active ? 'ok' : 'neutral'" :label="a.is_active ? 'Active' : 'Deactivated'" /></td>
-                        <td class="text-right"><UButton color="neutral" variant="outline" size="sm" icon="i-solar-pen-2-linear" label="Edit" @click="edit(a)" /></td>
+                        <td class="text-right"><EditButton @click="edit(a)" /></td>
                     </tr>
                 </tbody>
             </table>

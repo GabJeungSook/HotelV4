@@ -4,7 +4,7 @@ import { PAGE_HEADER, type PageHeaderState } from '@/Composables/usePageHeader';
 
 /**
  * A page's part of the page header (DESIGN_SYSTEM §0, §5.2). The shell draws the header itself:
- * the ink icon tile, the `<h1>` title and one sub-line. A page uses this component to put its
+ * the `<h1>` title and one sub-line (no icon tile, Gab 2026-12-02). A page uses this component to put its
  * actions on the right (default slot: quiet buttons, `ExportMenu`, then the one solid primary),
  * a status label after the title (`#status`), and its own sub-line (`sub`).
  * With `title` set it draws an in-page title row instead (wizard steps, pages outside the shell).
