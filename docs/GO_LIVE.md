@@ -124,6 +124,85 @@ Without these, data is not corrupted but dashboards go stale and holds never exp
 - [ ] Watch the **Attention list** and the daily invariant/reconcile results.
 - [ ] Only widen to all branches / unsupervised once a few days reconcile cleanly.
 
+## 11. Local server + cloud copy (one writer at a time)
+
+Decided by Gab on 2026-12-04. The hotel runs a **local server** (Linux, on the LAN) that is the
+**only writer**. A **cloud server** keeps a live, read-only copy and takes over only when someone
+deliberately switches it. Automatic two-way failover (both servers writing) is **not** supported:
+two writers would break one-open-stay-per-room, one-open-shift and the Z/document numbering, and
+an append-only ledger cannot be merged afterwards.
+
+```
+ desk PCs, phones, kiosk ──LAN──▶ LOCAL server (app + MySQL source, scheduler, queue)
+                                        │  WireGuard tunnel (only when internet is up)
+                                        ▼
+ owner from anywhere ──HTTPS──▶ CLOUD server: nginx proxies to LOCAL over the tunnel
+                                 MySQL replica (super_read_only), app installed but idle
+```
+
+| Situation | What happens | Who does what |
+|---|---|---|
+| Normal | Local writes; cloud replica follows within seconds; owner uses the cloud URL (proxied to local) | Nothing |
+| Internet down | Desk keeps working on the LAN; owner's remote access is down; replica catches up on reconnect | Nothing. **Do NOT promote the cloud** — the local server is still writing |
+| Local server dead | Cloud is promoted and becomes the writer; staff use the cloud URL | Failover runbook below |
+| Local server repaired | Local becomes the replica of cloud, then roles swap back at a quiet hour | Failback runbook below |
+
+### 11.1 Setup
+- [ ] **Local server** set up as §1–§4 (LAN address, e.g. `http://homi.lan` or `http://<ip>`).
+      Scheduler + queue run **here only**.
+- [ ] **Cloud server** (OD1): same PHP/MySQL versions, the same app release, and the **same
+      `APP_KEY`** as local (sessions and encrypted values must read on both). Scheduler cron and
+      queue worker **installed but disabled**.
+- [ ] **WireGuard** tunnel between them (free). MySQL 3306 is reachable **only over the tunnel**,
+      never on a public interface.
+- [ ] **MySQL replication**, GTID-based, async: local = source (`server_id=1`, `gtid_mode=ON`,
+      `enforce_gtid_consistency=ON`, binlog on, `binlog_expire_logs_seconds` ≥ 7 days so a long
+      internet outage can still catch up); cloud = replica (`server_id=2`, `read_only=ON`,
+      `super_read_only=ON`). Seed the replica with the MySQL CLONE plugin or
+      `mysqldump --single-transaction --source-data`.
+      Async is chosen on purpose: semi-sync would stall the desk whenever the internet drops.
+- [ ] **Cloud nginx** in normal mode = reverse proxy to the local server over the tunnel. The cloud
+      app itself serves nothing while it is a replica (its database writes sessions/cache, which
+      `super_read_only` refuses).
+- [ ] **Files outside MySQL** (`storage/app`, uploaded logos/photos): `rsync` local → cloud every
+      few minutes over the tunnel.
+- [ ] **Clocks**: chrony/NTP on both. Homi takes time from the server (`Clock`), so the local
+      clock must stay right during an internet outage (chrony keeps the drift small).
+- [ ] **Monitoring**: a cron on cloud alerts (e.g. email/Telegram) if the replica stops or lags
+      more than a few minutes while the internet is up.
+- [ ] Backups (§8) still apply. **A replica is not a backup** — a bad change replicates too.
+
+### 11.2 Failover — the local server is dead
+Only when the local server **itself** is down (won't boot, disk failed), never because the
+internet is down. If in doubt, don't — the desk can run on paper for an hour; two writers cannot
+be undone.
+1. Make sure local **cannot come back by itself**: power it off and/or unplug its network cable.
+2. On cloud MySQL: `STOP REPLICA; RESET REPLICA ALL; SET GLOBAL super_read_only=OFF; SET GLOBAL read_only=OFF;`
+3. On cloud: enable the scheduler cron and the queue worker; switch nginx from "proxy to local" to
+   serving the cloud app.
+4. Staff use the cloud URL. The open shift carries on (it is in the database).
+5. Async replication can lose the last few seconds before the crash: compare the last check-ins,
+   payments and sales on screen with the paper slips/receipts, and re-enter anything missing.
+6. Write down the time of failover (for the reconciliation the next morning).
+
+### 11.3 Failback — the local server is repaired
+1. **Before it joins the network**, make sure its Homi app, cron and queue are stopped.
+2. Wipe its database and clone it **from cloud**; make local a replica of cloud
+   (`super_read_only=ON`). Wait until it has caught up.
+3. At a quiet hour: front desk stops for 2–3 minutes. Cloud: `SET GLOBAL super_read_only=ON`,
+   disable scheduler + queue. Check local has applied everything (same `gtid_executed`).
+4. Local: `STOP REPLICA; RESET REPLICA ALL;` read_only off; start the app, scheduler and queue.
+   Cloud: point replication at local again; nginx back to "proxy to local".
+5. Run `php artisan homi:check-invariants` on local and confirm the Z-report of the shift that
+   spanned the switch.
+
+### 11.4 Test plan (office LAN, before any hotel)
+- [ ] Local server on the office LAN; open it from the other PCs and a phone on Wi-Fi.
+- [ ] Unplug the internet: run a full shift (open, 3 check-ins, POS sale, check-out, close,
+      hand over) — all must work.
+- [ ] With a cloud server (after OD1): check replication lag; unplug the internet for an hour,
+      replug, confirm catch-up; rehearse §11.2 and §11.3 end to end and reconcile the shift.
+
 ## Known constraint
 Homi is **online-only** by design (no offline queue / service worker). Decide §0 connectivity
 accordingly. If the hotel's internet is unreliable, run the server on the local network so the desk

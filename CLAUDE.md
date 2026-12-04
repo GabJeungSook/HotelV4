@@ -15,7 +15,8 @@ Homi is a hotel management system for small Philippine hotels, inns and pension 
 | [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Colours, type, spacing, the Nuxt UI theme, every component of our own and its states. |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Finding the current phase and its checklist. |
 | [docs/ASSETS.md](docs/ASSETS.md) | Fonts, icons, logo and their fallbacks. |
-| [docs/GO_LIVE.md](docs/GO_LIVE.md) | Taking a branch live: server setup, the scheduler + queue, backups, verification and the pilot. |
+| [docs/GO_LIVE.md](docs/GO_LIVE.md) | Taking a branch live: server setup, the scheduler + queue, backups, verification and the pilot; §11 local server + cloud copy (one writer at a time). |
+| [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md) | You are Claude Code on the office/hotel Linux server: install and deploy Homi on the LAN and run the offline test. |
 | [START_HERE.md](START_HERE.md) | Setup steps and the prompt to run for each phase (for Gab). |
 
 ## Stack
