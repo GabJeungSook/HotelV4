@@ -36,6 +36,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 use Tests\Support\Hotel;
 
 /*
@@ -472,4 +473,35 @@ it('masks the guest name on the kiosk', function (): void {
     expect(GuestName::mask('Juan  Dela Cruz'))->toBe('J*** C.')
         ->and(GuestName::mask('ana'))->toBe('A***')
         ->and(GuestName::mask(''))->toBe('');
+});
+
+it('a lapsed hold leaves the board and the kiosk even when the expiry job is not running', function (): void {
+    Hotel::openShift();
+    $stay = ($this->hold)();
+    $this->travelClock(11); // no homi:expire-kiosk-holds run
+
+    $this->actingAs(Hotel::frontdesk())->get('/board')->assertOk();
+
+    expect($stay->fresh()->state)->toBe(StayState::Expired)
+        ->and($stay->fresh()->active_room_id)->toBeNull();
+});
+
+it('the kiosk API expires lapsed holds of its branch before it lists rooms', function (): void {
+    $stay = ($this->hold)();
+    $this->travelClock(11);
+
+    Sanctum::actingAs($this->kiosk, ['kiosk']);
+    $this->getJson('/api/kiosk/rooms')->assertOk();
+
+    expect($stay->fresh()->state)->toBe(StayState::Expired);
+});
+
+it('a live hold is left alone by the board', function (): void {
+    Hotel::openShift();
+    $stay = ($this->hold)();
+    $this->travelClock(9);
+
+    $this->actingAs(Hotel::frontdesk())->get('/board')->assertOk();
+
+    expect($stay->fresh()->state)->toBe(StayState::Held);
 });

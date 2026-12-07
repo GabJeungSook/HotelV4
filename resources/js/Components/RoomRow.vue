@@ -47,15 +47,19 @@ const secondsLeft = computed<number | null>(() => {
     return Math.round((new Date(props.room.dueOutAt).getTime() - nowMs.value) / 1000);
 });
 
-/** An in-house room with an hour or less left, or already over: the whole row goes red (like v2). */
+/**
+ * An in-house room with an hour or less left gets a red row; once it is over, a deeper red, so
+ * overdue rooms stand out from the ones about to be due (like v2; Gab, 2026-12-07).
+ */
 const nearlyDue = computed(() => secondsLeft.value !== null && secondsLeft.value <= 3600);
+const over = computed(() => secondsLeft.value !== null && secondsLeft.value < 0);
 
 const timeTone = computed(() => {
     if (secondsLeft.value === null) {
         return 'text-muted';
     }
 
-    return secondsLeft.value < 0 ? 'font-semibold text-bad' : secondsLeft.value <= 3600 ? 'font-semibold text-warn' : 'text-muted';
+    return nearlyDue.value ? 'font-semibold text-on-bad' : 'text-muted';
 });
 
 const guestText = computed(() => {
@@ -148,8 +152,9 @@ function history(): void {
         class="group text-[12.5px] leading-5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
         :class="[
             actionable ? 'cursor-pointer' : '',
-            nearlyDue ? 'bg-bad-100' : actionable ? 'hover:bg-(--hm-row-hover)' : '',
-            room.status === 'blocked' ? 'text-muted' : 'text-default',
+            over ? 'bg-bad-300 hover:bg-bad-300/85' : nearlyDue ? 'bg-bad-200 hover:bg-bad-200/85' : actionable ? 'hover:bg-(--hm-row-hover)' : '',
+            room.status === 'blocked' ? 'text-muted' : over ? 'text-highlighted' : 'text-default',
+            nearlyDue && 'hm-on-bad',
         ]"
         :data-status="room.status"
         @click="open"

@@ -39,6 +39,7 @@ beforeEach(function (): void {
     Hotel::openShift();
     $this->dodong = Hotel::user('dodong.lumayag');
     $this->joy = Hotel::user('joy.pacana');
+    Hotel::onDuty('dodong.lumayag', 'joy.pacana');
     // Check a guest in and out of a room; returns the cleaning task the check-out queued.
     $this->leave = function (string $room): CleaningTask {
         $stay = Hotel::checkIn($room, 6);

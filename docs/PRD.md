@@ -309,7 +309,7 @@ Each requirement is testable and cites its screen. Formulas are in [TRD](TRD.md)
 | FR10.8 | The front desk sees holds in a sheet on the board with time left and amount to collect, and can "Take payment" (7) or "Release room" (after a confirmation). | 5 |
 | FR10.9 | Confirming a hold fixes room, hours and discount to what the guest chose; the front desk only takes the payment. The stay's hours start when the front desk presses Check in, not when the guest tapped the kiosk. | 7 |
 | FR10.10 | An expired hold is closed by the server within one minute and the room returns to sale. If it expires while the confirm screen is open, Save is refused with "This hold has expired". | 5, 7 |
-| FR10.11 | When no room is free in any type the kiosk shows "All rooms are taken", checks again every 20 seconds, and returns to the welcome screen when one opens. | 31 |
+| FR10.11 | When no room is free in any type the kiosk shows "No Vacancy", checks again every 20 seconds, and returns to the welcome screen when one opens. | 31 |
 | FR10.12 | When the kiosk loses its connection it stops taking check-ins, shows the offline screen, and reconnects by itself. | 31b |
 
 ### F11 Reservations

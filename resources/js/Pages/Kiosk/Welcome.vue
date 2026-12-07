@@ -8,7 +8,7 @@ import NoRooms from './NoRooms.vue';
 
 /**
  * The kiosk's resting screen (27): reloads the free-room count every 20 s. With no room free in
- * any type it shows "All rooms are taken" (31) and returns to 27 by itself when one opens up. A
+ * any type it shows "No Vacancy" (31) and returns to 27 by itself when one opens up. A
  * failed reload makes the layout show the offline screen (31b).
  */
 const props = defineProps<{ hotel: string; rules: string[]; free: number; checkout: boolean; poll: number }>();

@@ -356,7 +356,7 @@ Minimum test cases (each is one named test):
 
 **Shift safeguards** — receiver cannot be the counter · count draft survives reload and is deleted at confirm · server total ignores a forged total · second member refused while closing · double-tapped expense saves once · expense above expected cash refused · reason needing a note or manager is enforced · ten wrong PINs lock the computer and a supervisor unlocks it · stale shift refuses payments.
 
-**Housekeeping** — check-out creates one task with the right deadline · only first N startable · second start by same user refused · finish sets room available · finish refused when room has an active stay · late flag · problem → maintenance.
+**Housekeeping** — check-out creates one task with the right deadline · only first N startable · second start by same user refused · finish sets room available · finish refused when room has an active stay · late flag · problem → maintenance · off duty cannot start and does not count for N · on duty twice keeps one session · off duty refused mid-room for the roomboy, allowed for the desk · only the branch's desk and supervisors set someone off duty · auto-off after 12 hours · pulse and chat status.
 
 **Kiosk and reservations** — rotation order · kiosk hold expires · confirm after expiry refused · kiosk cannot send a price · hold blocks the room for walk-in · reservation blocks overlapping dates · no-show release · money paid ahead applied at check-in.
 

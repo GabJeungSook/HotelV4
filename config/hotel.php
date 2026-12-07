@@ -60,6 +60,14 @@ return [
         'kiosk_availability' => 20,
         'heartbeat' => 5,
         'dashboard' => 30,
+        // Desk alerts: how often a front desk page re-reads the due-out times it chimes on.
+        'desk_alerts' => 30,
+    ],
+
+    // Desk alerts (front desk pages): a soft tone and toast this many minutes before a room is due
+    // out, and a chime and a toast that stays until closed the moment it is overdue.
+    'alerts' => [
+        'due_soon_warn_minutes' => 15,
     ],
 
     // "Needs attention" thresholds in minutes (TRD §4.9, screen 49).
@@ -87,6 +95,10 @@ return [
         // A Start tapped by mistake can be undone by the cleaner this long after it (Gab, 2026-12-02).
         'undo_start_seconds' => 120,
         'waiting_warn_minutes' => 30,
+        // On/off duty (Gab, 2026-12-07): a session this old ends by itself (homi:end-long-duty), and
+        // the phone app checks in this often in the background while on duty.
+        'max_duty_hours' => 12,
+        'pulse_seconds' => 30,
         'checklist' => ['Fresh sheets and towels', 'Bathroom', 'Trash', 'Remote and key on the table'],
     ],
 

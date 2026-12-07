@@ -7,7 +7,7 @@
 | Scope | Every file that is not code: fonts, icons, logo, favicon, photographs, print and PDF headers, backgrounds |
 | Related | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) · [SYSTEM_DESIGN](SYSTEM_DESIGN.md) · [TRD](TRD.md) · [mockup](mockup/hotel-mockup.html) |
 
-The app needs few assets. Apart from the Homi logo and six real photographs on the three front-door pages (sign-in 1, welcome 59, kiosk welcome 27), everything visual is a font, a Lucide icon, CSS, or text from the database. There are no drawn illustrations, no AI-generated images, no sounds and no video. The product is **Homi**, with its existing logo and brand blue `#009ef5` (mockup decision D7). The component library is Nuxt UI v4; it brings no image assets of its own.
+The app needs few assets. Apart from the Homi logo and six real photographs on the three front-door pages (sign-in 1, welcome 59, kiosk welcome 27), everything visual is a font, a Lucide icon, CSS, or text from the database. There are no drawn illustrations, no AI-generated images, no sound files and no video; the few desk chimes are generated in the browser (see Sounds below). The product is **Homi**, with its existing logo and brand blue `#009ef5` (mockup decision D7). The component library is Nuxt UI v4; it brings no image assets of its own.
 
 ## 1. Asset list
 
@@ -161,7 +161,7 @@ Attribution. The Unsplash License does not require credit, but credit is given a
 | Photos inside the app | None. Photographs appear only on 1, 59 and 27 (section 1.5). Room types inside the app are described by `room_types.description` text. |
 | Drawn illustrations, scene art, CGI renders | None. The drawn building and sky of the earlier version are removed. |
 | Staff profile pictures | None. Avatars are initials on a tint. |
-| Sounds | None. No beeps on payment, hold or error. |
+| Sounds | No sound files and no beeps on payment, hold or error. Three short chimes are generated with Web Audio (`Composables/useChime.ts`, Gab 2026-12-07): a new chat message, a room due out in 15 minutes (one soft note) and a room becoming overdue (three notes). Each comes with a toast at the bottom right on any front desk page; the overdue toast stays until closed. One "Sound alerts" switch in the user menu turns them off for that computer. |
 | AI-generated images | None. There is no `IMAGE_PROMPTS.md`. |
 | Guest ID scans or photos | Never stored ([TRD §9](TRD.md#9-security-and-privacy)). |
 | Web fonts from a CDN, icons fetched at runtime, icon fonts, emoji as icons, hotlinked photos | Not allowed in the app. |

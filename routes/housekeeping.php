@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 // housekeeping module on. Screens 32–35, APP_FLOW §4.17.
 Route::middleware(['auth', 'role:housekeeper', 'module:housekeeping_enabled'])->group(function (): void {
     Route::get('/housekeeping', [HousekeepingController::class, 'index'])->name('housekeeping.index');
+    Route::post('/housekeeping/duty', [HousekeepingController::class, 'duty'])->name('housekeeping.duty');
     // Chat with the front desk (Gab, 2026-12-02); the page talks to routes/chat.php.
     Route::get('/housekeeping/chat', [HousekeepingController::class, 'chat'])->name('housekeeping.chat');
     Route::get('/housekeeping/history', [HousekeepingController::class, 'history'])->name('housekeeping.history');

@@ -45,6 +45,8 @@ function stuckCleaning(): CleaningTask
     app(CheckOutGuest::class)->handle(Hotel::frontdesk(), $stay, payWith: PaymentMethod::Cash, amountGiven: $due->isZero() ? null : $due);
     $task = CleaningTask::query()->where('stay_id', $stay->id)->firstOrFail();
 
+    Hotel::onDuty('dodong.lumayag');
+
     return app(StartCleaning::class)->handle(Hotel::user('dodong.lumayag'), $task);
 }
 

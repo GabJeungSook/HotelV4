@@ -15,6 +15,7 @@ it('has the product constants of TRD §3.9 in config/hotel.php', function (): vo
             'kiosk_availability' => 20,
             'heartbeat' => 5,
             'dashboard' => 30,
+            'desk_alerts' => 30,
         ]);
 });
 

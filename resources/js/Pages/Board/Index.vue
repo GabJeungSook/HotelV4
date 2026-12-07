@@ -163,7 +163,7 @@ function open(room: BoardRoom): void {
                             @action="clearSearch"
                         />
                     </div>
-                    <RoomTable v-else :floors="board?.floors ?? []" :filter="tab" :sort="sort" :now="now" @select="open" />
+                    <RoomTable v-else fit :floors="board?.floors ?? []" :filter="tab" :sort="sort" :now="now" @select="open" />
                 </Deferred>
             </div>
 

@@ -4,6 +4,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import CheckResult, { type Difference } from '@/Components/CheckResult.vue';
 import { formatDateTime } from '@/Composables/useDateTime';
+import { useShared } from '@/Composables/useShared';
 import BackOfficeLayout from '@/Layouts/BackOfficeLayout.vue';
 
 /**
@@ -20,6 +21,9 @@ const props = defineProps<{
     today: string;
 }>();
 
+const { props: shared } = useShared();
+const seesKiosk = computed(() => ['admin', 'supervisor'].includes(shared.value.auth?.role ?? ''));
+
 const cards = computed(() => [
     { title: 'Shift reports', text: 'Cash, sales and over/short for each shift', href: route('reports.shifts'), icon: 'i-solar-banknote-2-bold-duotone', tile: 'bg-primary-50 text-primary' },
     { title: 'Daily sales', text: 'Sales by category, by day, week or month', href: route('reports.daily'), icon: 'i-solar-chart-2-bold-duotone', tile: 'bg-info-50 text-info' },
@@ -31,6 +35,9 @@ const cards = computed(() => [
     { title: 'Expenses', text: 'Cash expenses by category, over any range', href: route('reports.expenses'), icon: 'i-solar-bill-list-bold-duotone', tile: 'bg-clay-50 text-clay' },
     { title: 'Audit trail', text: 'Voids, cancels, transfers, approvals', href: route('reports.audit'), icon: 'i-solar-lock-bold-duotone', tile: 'bg-grey-50 text-muted' },
     { title: 'Approvals & overrides', text: 'Who approved what, when and why, over any range', href: route('reports.approvals'), icon: 'i-solar-shield-check-bold-duotone', tile: 'bg-violet-50 text-violet' },
+    ...(seesKiosk.value
+        ? [{ title: 'Kiosk history', text: 'Rooms held at the kiosk and what became of them', href: route('reports.kiosk'), icon: 'i-solar-monitor-bold-duotone', tile: 'bg-info-50 text-info' }]
+        : []),
 ]);
 
 const day = computed(() => formatDateTime(`${props.check.date}T12:00:00+08:00`, 'date').replace(/ \d{4}$/, ''));

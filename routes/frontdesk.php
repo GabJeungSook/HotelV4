@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\BoardController;
+use App\Http\Controllers\DeskAlertController;
 use App\Http\Controllers\HallBookingController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ReservationController;
@@ -24,8 +25,10 @@ Route::middleware(['auth', 'pin.set', 'role:frontdesk,supervisor'])->group(funct
     Route::post('/shift/{shift}/report/print', [ShiftController::class, 'reportPrint'])->whereNumber('shift')->name('shift.report.print');
 
     Route::middleware('shift.member')->group(function (): void {
-        Route::get('/today', [TodayController::class, 'index'])->name('today');
-        Route::get('/board', [BoardController::class, 'index'])->name('board');
+        Route::get('/today', [TodayController::class, 'index'])->middleware('holds.expire')->name('today');
+        Route::get('/board', [BoardController::class, 'index'])->middleware('holds.expire')->name('board');
+        // Desk alerts (JSON): in-house rooms and their due-out times, for the chime and toast on every desk page.
+        Route::get('/desk/alerts', [DeskAlertController::class, 'index'])->name('desk.alerts');
         // The kiosk QR (30) read by a USB scanner on any front desk screen.
         Route::get('/holds/scan', [BoardController::class, 'scan'])->name('holds.scan');
 

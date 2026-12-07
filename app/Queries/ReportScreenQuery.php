@@ -254,6 +254,36 @@ final class ReportScreenQuery
                 fn (array $l): array => [(string) $l['room'], $local($l['guest_left']), $local($l['deadline']), $local($l['ready']), (int) $l['late_minutes'], (string) $l['by'], $l['penalty'] === null ? '' : ZPaper::csvAmount((int) $l['penalty'])],
                 $r['late'],
             )],
+            ['title' => 'Clean time by room type', 'columns' => ['Room type', 'Cleans', 'Average minutes', 'Longest minutes'], 'rows' => array_map(
+                fn (array $t): array => [(string) $t['type'], (int) $t['cleans'], (int) $t['average_minutes'], (int) $t['longest_minutes']],
+                $r['by_type'] ?? [],
+            )],
+            ['title' => 'On duty', 'columns' => ['Housekeeper', 'On duty', 'Off duty', 'Minutes', 'How it ended'], 'rows' => array_map(
+                fn (array $d): array => [(string) $d['name'], $local($d['started_at']), $local($d['ended_at']), (int) $d['minutes'], (string) ($d['ended'] ?? 'Still on duty')],
+                $r['duty'] ?? [],
+            )],
+        ];
+    }
+
+    /**
+     * CSV for the housekeeping duty log: every session, then the total per housekeeper.
+     *
+     * @param  array<string, mixed>  $r  ReportService::dutyLog()
+     * @return list<array{title: string, columns: list<string>, rows: list<list<string|int>>}>
+     */
+    public function dutyTables(array $r): array
+    {
+        $local = fn (?string $iso): string => $iso === null ? '' : CarbonImmutable::parse($iso)->setTimezone(Clock::displayTimezone())->format('Y-m-d H:i');
+
+        return [
+            ['title' => "Duty {$r['from']} to {$r['to']}", 'columns' => ['Housekeeper', 'On duty', 'Off duty', 'Minutes', 'How it ended', 'Rooms cleaned'], 'rows' => array_map(
+                fn (array $d): array => [(string) $d['name'], $local($d['started_at']), $local($d['ended_at']), (int) $d['minutes'], (string) ($d['ended'] ?? 'Still on duty'), (int) $d['cleans']],
+                $r['rows'],
+            )],
+            ['title' => 'Per housekeeper', 'columns' => ['Housekeeper', 'Sessions', 'Minutes on duty', 'Rooms cleaned'], 'rows' => array_map(
+                fn (array $p): array => [(string) $p['name'], (int) $p['sessions'], (int) $p['minutes'], (int) $p['cleans']],
+                $r['people'],
+            )],
         ];
     }
 
@@ -309,6 +339,47 @@ final class ReportScreenQuery
                 'title' => 'Arrivals by room type',
                 'columns' => ['Room type', 'Arrivals'],
                 'rows' => array_map(fn (array $x): array => [(string) $x['type'], (string) $x['count']], $r['mix']),
+            ],
+        ];
+    }
+
+    /**
+     * CSV for the kiosk history report: the holds and what became of them, then the checkouts
+     * asked for at the kiosk.
+     *
+     * @param  array<string, mixed>  $r
+     * @return list<array<string, mixed>>
+     */
+    public function kioskHistoryTables(array $r): array
+    {
+        $at = static fn (?string $iso): string => $iso === null ? '' : CarbonImmutable::parse($iso)->setTimezone(Clock::displayTimezone())->format('Y-m-d H:i');
+        $outcomes = ['held' => 'Still held', 'checked_in' => 'Checked in', 'checked_out' => 'Checked out', 'expired' => 'Expired', 'released' => 'Released'];
+
+        return [
+            [
+                'title' => "Kiosk holds {$r['from']} to {$r['to']}",
+                'columns' => ['Held at', 'Code', 'Guest', 'Room', 'Room type', 'Stay', 'Amount', 'Outcome', 'Came to desk', 'Wait (min)', 'Checked in by', 'Checked out'],
+                'rows' => array_map(fn (array $h): array => [
+                    $at($h['held_at']),
+                    (string) $h['code'],
+                    (string) $h['guest'],
+                    (string) $h['room'],
+                    (string) $h['room_type'],
+                    (string) $h['option'],
+                    ZPaper::csvAmount((int) $h['amount']),
+                    $outcomes[$h['outcome']] ?? (string) $h['outcome'],
+                    $at($h['came_back_at']),
+                    $h['wait_minutes'] === null ? '' : (string) $h['wait_minutes'],
+                    (string) $h['checked_in_by'],
+                    $at($h['checked_out_at']),
+                ], $r['rows']),
+            ],
+            [
+                'title' => 'Checkouts asked for at the kiosk',
+                'columns' => ['Asked at', 'Code', 'Guest', 'Room', 'Checked out', 'By'],
+                'rows' => array_map(fn (array $c): array => [
+                    $at($c['requested_at']), (string) $c['code'], (string) $c['guest'], (string) $c['room'], $at($c['checked_out_at']), (string) $c['checked_out_by'],
+                ], $r['checkouts']),
             ],
         ];
     }

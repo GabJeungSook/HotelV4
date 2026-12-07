@@ -11,6 +11,7 @@ use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsurePinSet;
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\EnsureShiftMember;
+use App\Http\Middleware\ExpireDueHolds;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
 use App\Services\CurrentBranch;
@@ -44,6 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'module' => EnsureModule::class,
             'shift.member' => EnsureShiftMember::class,
             'pin.set' => EnsurePinSet::class,
+            'holds.expire' => ExpireDueHolds::class,
         ]);
 
         // The device key only identifies the computer for the PIN lockout; the remembered

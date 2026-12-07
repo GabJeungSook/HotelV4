@@ -21,7 +21,8 @@ use Illuminate\Database\QueryException;
 /**
  * "Start cleaning" on the queue (32, APP_FLOW §4.17 step 2–3, TRD §4.7). Locks the room, then
  * the task. Refused when the task is not among the first N startable for this housekeeper, or
- * when they already have a task in progress (cleaning_tasks_one_per_cleaner). Writes
+ * when they already have a task in progress (cleaning_tasks_one_per_cleaner), or when they are
+ * off duty (Gab, 2026-12-07). Writes
  * status in_progress, started_at, cleaned_by; the room goes uncleaned → cleaning.
  */
 final class StartCleaning
@@ -46,6 +47,10 @@ final class StartCleaning
 
                 if ($this->cleaning->inProgress($by) !== null) {
                     throw self::finishFirst();
+                }
+
+                if (! $this->cleaning->onDuty($by)) {
+                    throw ActionRefused::because('Go on duty first.');
                 }
 
                 if (! in_array($locked->id, $this->cleaning->startableIds($by), true)) {

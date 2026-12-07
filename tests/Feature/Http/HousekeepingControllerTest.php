@@ -22,6 +22,7 @@ beforeEach(function (): void {
     $this->freezeClock('2026-11-12 01:00:00');
     Hotel::openShift();
     $this->dodong = Hotel::user('dodong.lumayag');
+    Hotel::onDuty('dodong.lumayag'); // rooms are started on duty only (Gab, 2026-12-07)
     $this->leave = function (string $room): CleaningTask {
         $stay = Hotel::checkIn($room, 6);
         app(CheckOutGuest::class)->handle(Hotel::frontdesk(), $stay);

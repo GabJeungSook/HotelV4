@@ -972,6 +972,32 @@ CREATE TABLE chat_reads (
 - Who sees what (`ChatQuery::canUse`): a housekeeper the group and their own thread; front desk and supervisors every thread of their branch. Other roles none. Off when the branch's housekeeping module is off.
 - `chat_reads` has no `branch_id`: a user belongs to one branch, so (user, thread) finds it.
 
+### 4.14c duty_sessions
+
+Roomboy on/off duty (Gab, 2026-12-07). A housekeeper taps "On duty" when they arrive and "Off duty" when they leave; the front desk or a supervisor can set them off duty, and `homi:end-long-duty` ends a session older than `hotel.housekeeping.max_duty_hours` (12). Only on-duty roomboys count for "Next in line", can start a room and get phone alerts.
+
+```sql
+CREATE TABLE duty_sessions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  branch_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  started_at TIMESTAMP NOT NULL,
+  ended_at TIMESTAMP NULL,                    -- NULL while on duty
+  ended_by BIGINT UNSIGNED NULL,              -- the desk user, for end_reason 'desk'
+  end_reason ENUM('roomboy','desk','auto') NULL,
+  open_user_id BIGINT UNSIGNED GENERATED ALWAYS AS (IF(ended_at IS NULL, user_id, NULL)) STORED,
+  UNIQUE KEY duty_sessions_one_open_per_user (open_user_id),
+  KEY duty_sessions_user_idx (user_id, started_at),
+  KEY duty_sessions_branch_idx (branch_id, ended_at),
+  CONSTRAINT duty_sessions_branch_fk FOREIGN KEY (branch_id) REFERENCES branches(id),
+  CONSTRAINT duty_sessions_user_fk FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT duty_sessions_ended_by_fk FOREIGN KEY (ended_by) REFERENCES users(id)
+);
+```
+
+- Actions `GoOnDuty` (already on duty returns the open session) and `GoOffDuty` (by the roomboy, refused mid-room; by the desk or a supervisor of the branch; or automatically). Each locks the roomboy's `users` row only.
+- The desk sees each roomboy as **online** (on duty and `last_seen_at` within `online_minutes`), **unreachable** (on duty, no contact lately) or **off duty** (`DutyQuery::presence`).
+
 ### 4.15 approvals, audit_logs
 
 ```sql
@@ -1323,6 +1349,7 @@ File names use the prefix `2026_11_12_` plus a running number so they sort in de
 | 2026_12_01_000004 | `create_cash_count_redos_table` | `cash_count_redos`; `cash_counts.shift_session_id` no longer unique — a redone count is kept, never deleted (Gab, 1 Dec 2026) |
 | 2026_12_02_000002 | `add_desk_sees_sales_to_branches` | `branches.desk_sees_sales` (default off): the desk's Shift so far page shows sales charged (Gab, 2 Dec 2026) |
 | 2026_12_02_000001 | `create_chat_tables` | `chat_messages`, `chat_reads`: roomboy ↔ front desk chat (Gab, 2 Dec 2026) |
+| 2026_12_07_000001 | `create_duty_sessions_table` | `duty_sessions`: roomboy on/off duty (Gab, 7 Dec 2026) |
 | 2026_12_01_000005 | `add_auto_print_slips_to_branches` | `branches.auto_print_slips` (default on): the check-in slip prints by itself or waits for Print (Gab, 1 Dec 2026) |
 
 Generated columns and CHECK constraints are added with `DB::statement()` inside the migration, because the schema builder cannot express them.

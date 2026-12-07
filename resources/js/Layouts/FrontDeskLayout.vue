@@ -2,6 +2,7 @@
 import { router } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
 import ChatButton from '@/Components/ChatButton.vue';
+import DeskAlerts from '@/Components/DeskAlerts.vue';
 import ConnectionBar from '@/Components/ConnectionBar.vue';
 import OverdueBar from '@/Components/OverdueBar.vue';
 import PinSwitch from '@/Components/PinSwitch.vue';
@@ -123,6 +124,7 @@ function signOut(): void {
         <template #actions>
             <!-- Chat with the roomboys (Gab, 2026-12-02), where housekeeping is on. -->
             <ChatButton v-if="shared.auth && shared.branch?.modules?.housekeeping_enabled && !props.shift" />
+            <DeskAlerts v-if="shared.auth && shared.shift && !props.shift" />
         </template>
         <template #bars>
             <ConnectionBar />

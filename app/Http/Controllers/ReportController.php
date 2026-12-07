@@ -318,6 +318,26 @@ final class ReportController extends Controller
     public function housekeeping(ReportRequest $request): Response|HttpResponse
     {
         $branch = $this->branch($request);
+        $view = in_array($request->query('view'), ['calendar', 'duty'], true) ? (string) $request->query('view') : 'list';
+
+        // Calendar: a week of roomboys (Gab, 2026-12-07).
+        if ($view === 'calendar') {
+            return Inertia::render('Reports/Housekeeping', ['view' => $view, 'report' => null, 'shifts' => [], 'duty' => null,
+                'calendar' => $this->reports->housekeepingWeek($branch->id, $request->filled('week') ? (string) $request->query('week') : null)]);
+        }
+
+        // Duty: every on/off duty session over a day, week, month or overall (Gab, 2026-12-07).
+        if ($view === 'duty') {
+            $range = (string) $request->query('range', 'week');
+            $duty = $this->reports->dutyLog($branch->id, $request->businessDate($this->clock->localDate()), in_array($range, ['day', 'week', 'month', 'overall'], true) ? $range : 'week');
+
+            if ($request->query('export') === 'csv') {
+                return $this->export->table($this->screens->dutyTables($duty), $this->user($request), $branch->id, null, "duty-{$duty['from']}-{$duty['to']}.csv");
+            }
+
+            return Inertia::render('Reports/Housekeeping', ['view' => $view, 'report' => null, 'shifts' => [], 'calendar' => null, 'duty' => $duty]);
+        }
+
         $shift = $request->filled('shift') ? $this->shiftFor($request, $request->integer('shift')) : null;
         $date = $shift?->business_date->toDateString() ?? $request->businessDate($this->clock->local()->subDay()->toDateString());
         $report = $this->reports->housekeeping($branch->id, $date, $shift);
@@ -329,6 +349,9 @@ final class ReportController extends Controller
         $shifts = ShiftSession::query()->withoutGlobalScopes()->where('branch_id', $branch->id)->whereDate('business_date', $date)->orderBy('opened_at')->get(['id', 'period_name', 'z_no']);
 
         return Inertia::render('Reports/Housekeeping', [
+            'view' => $view,
+            'calendar' => null,
+            'duty' => null,
             'report' => $report,
             'shifts' => $shifts->map(fn (ShiftSession $s): array => ['id' => $s->id, 'label' => "{$s->period_name} shift"])->values()->all(),
         ]);
@@ -382,6 +405,26 @@ final class ReportController extends Controller
         }
 
         return Inertia::render('Reports/Guests', ['report' => $report]);
+    }
+
+    /** Kiosk history (new, admin and supervisor): kiosk holds and what became of them, or its CSV. */
+    public function kiosk(ReportRequest $request): Response|HttpResponse
+    {
+        $branch = $this->branch($request);
+        $range = (string) $request->query('range', 'day');
+        $outcome = (string) $request->query('outcome', 'all');
+        $report = $this->reports->kioskHistory(
+            $branch->id,
+            $request->businessDate($this->clock->localDate()),
+            in_array($range, ['day', 'week', 'month', 'overall'], true) ? $range : 'day',
+            in_array($outcome, ['held', 'checked_in', 'checked_out', 'expired', 'released'], true) ? $outcome : 'all',
+        );
+
+        if ($request->query('export') === 'csv') {
+            return $this->export->table($this->screens->kioskHistoryTables($report), $this->user($request), $branch->id, null, "kiosk-history-{$report['from']}-{$report['to']}.csv");
+        }
+
+        return Inertia::render('Reports/Kiosk', ['report' => $report]);
     }
 
     /** Approvals & overrides (new): every supervisor-approved action over a range, or its CSV. */

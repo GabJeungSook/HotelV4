@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Actions\Housekeeping\FinishCleaning;
+use App\Actions\Housekeeping\GoOffDuty;
+use App\Actions\Housekeeping\GoOnDuty;
 use App\Actions\Housekeeping\StartCleaning;
 use App\Actions\Housekeeping\UndoStartCleaning;
 use App\Enums\CleaningResult;
+use App\Enums\DutyEndReason;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\DutyRequest;
 use App\Http\Requests\FinishCleaningRequest;
 use App\Models\CleaningTask;
 use App\Models\User;
 use App\Queries\CleaningQuery;
+use App\Queries\PulseQuery;
 use App\Support\Presence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +38,34 @@ final class HousekeepingController extends Controller
         $presence->touch($user);
 
         return response()->json(['user_name' => $user->name, ...$this->cleaning->queue($user)]);
+    }
+
+    /** The On duty / Off duty switch (Gab, 2026-12-07). Returns the queue. */
+    public function duty(DutyRequest $request, GoOnDuty $on, GoOffDuty $off): JsonResponse
+    {
+        Gate::authorize('viewAny', CleaningTask::class);
+        $user = $this->user($request);
+
+        if ($request->boolean('on')) {
+            $on->handle($user);
+        } else {
+            $off->handle($user, $user, DutyEndReason::Roomboy);
+        }
+
+        return response()->json(['message' => $request->boolean('on') ? 'You are on duty.' : 'You are off duty.', ...$this->cleaning->queue($user)]);
+    }
+
+    /**
+     * The phone's background check while on duty (Gab, 2026-12-07): duty, the newest waiting room,
+     * the rooms startable now and the chat summary. Touches presence, so the desk sees them online.
+     */
+    public function pulse(Request $request, Presence $presence, PulseQuery $pulse): JsonResponse
+    {
+        Gate::authorize('viewAny', CleaningTask::class);
+        $user = $this->user($request);
+        $presence->touch($user);
+
+        return response()->json($pulse->for($user));
     }
 
     public function start(Request $request, CleaningTask $task, StartCleaning $start): JsonResponse

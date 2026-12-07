@@ -10,6 +10,7 @@ use App\Enums\CleaningStatus;
 use App\Enums\CleaningTrigger;
 use App\Enums\DepositType;
 use App\Enums\DiscountKind;
+use App\Enums\DutyEndReason;
 use App\Enums\ExtensionRule;
 use App\Enums\HallBookingStatus;
 use App\Enums\HallPackageKind;
@@ -58,6 +59,7 @@ $enumColumns = [
     'stock_movements.kind' => StockMovementKind::class,
     'cleaning_tasks.trigger_kind' => CleaningTrigger::class,
     'cleaning_tasks.status' => CleaningStatus::class,
+    'duty_sessions.end_reason' => DutyEndReason::class,
     'cleaning_tasks.result' => CleaningResult::class,
     'approvals.action' => ApprovalAction::class,
     'reasons.kind' => ReasonKind::class,

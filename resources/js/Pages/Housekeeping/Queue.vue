@@ -14,6 +14,8 @@ import PhoneLayout from '@/Layouts/PhoneLayout.vue';
  * The housekeeper's queue (32) and its empty state (35), APP_FLOW §4.17. Oldest check-out first
  * on the user's floors; only as many rooms as there are housekeepers online can be started, so
  * nobody skips ahead. It reloads every 20 seconds (each load is the last_seen_at heartbeat).
+ * The On duty / Off duty switch sits on top (Gab, 2026-12-07): off duty, no room can be started
+ * and the roomboy does not count as online; a session ends by itself after max_duty_hours.
  */
 interface Task {
     id: number;
@@ -31,12 +33,15 @@ const props = defineProps<{
     user_name: string;
     floors: string;
     online: number;
+    on_duty: boolean;
+    on_duty_since: string | null;
+    max_duty_hours: number;
     tasks: Task[];
     current: { id: number; room: string; started_at: string | null } | null;
     others: { room: string | null; by: string; started_at: string | null }[];
 }>();
 
-const { refresh } = usePolling(['tasks', 'online', 'current', 'others'], 20);
+const { refresh } = usePolling(['tasks', 'online', 'current', 'others', 'on_duty', 'on_duty_since'], 20);
 // Browser Back restores this page from history with old props (a room started meanwhile would
 // still offer "Start cleaning"), so ask the server again as soon as the page is shown.
 onMounted(refresh);
@@ -44,9 +49,34 @@ onMounted(refresh);
 const { flash } = useShared();
 const starting = ref<number | null>(null);
 const error = computed(() => flash.value.error?.message);
-const subtitle = computed(() => (props.tasks.length ? `${props.user_name} · ${props.online} ${props.online === 1 ? 'housekeeper' : 'housekeepers'} online` : props.user_name));
+const subtitle = computed(() => {
+    if (!props.on_duty) {
+        return `${props.user_name} · off duty`;
+    }
+
+    return props.tasks.length ? `${props.user_name} · ${props.online} ${props.online === 1 ? 'housekeeper' : 'housekeepers'} on duty` : props.user_name;
+});
 
 const confirm = useConfirmDialog();
+const switching = ref(false);
+
+async function setDuty(on: boolean): Promise<void> {
+    if (!on) {
+        const ok = await confirm({
+            title: 'Go off duty?',
+            description: 'You stop getting rooms and the front desk sees you as off duty.',
+            confirmLabel: 'Go off duty',
+            cancelLabel: 'Stay on duty',
+        });
+
+        if (!ok) {
+            return;
+        }
+    }
+
+    switching.value = true;
+    router.post(route('housekeeping.duty'), { on }, { preserveScroll: true, onFinish: () => (switching.value = false) });
+}
 
 // Asked first, so a Start tapped by mistake does not lock the roomboy to the wrong room
 // (Gab, 2026-12-02). One that slips through can still be undone for 2 minutes.
@@ -70,6 +100,21 @@ async function start(task: Task): Promise<void> {
 <template>
     <PhoneLayout :title="`To clean · ${floors}`" :subtitle="subtitle" current="queue">
         <UAlert v-if="error" color="error" variant="subtle" icon="i-solar-danger-triangle-bold-duotone" :description="error" />
+
+        <article v-if="!on_duty" class="rounded-[10px] border border-default bg-default p-3.5" data-off-duty>
+            <p class="flex items-center gap-2 text-[15px] font-semibold text-highlighted">
+                <span class="size-2 rounded-full bg-(--hm-grey)" aria-hidden="true" />You're off duty
+            </p>
+            <p class="mt-1 text-[13px] leading-[18px] text-muted">Go on duty to start rooms and get alerts. You go off duty by yourself after {{ max_duty_hours }} hours.</p>
+            <UButton class="mt-3 h-12 justify-center" size="xl" block icon="i-solar-play-circle-bold-duotone" label="Go on duty" :loading="switching" data-test="go-on-duty" @click="setDuty(true)" />
+        </article>
+        <div v-else class="flex items-center justify-between gap-2 rounded-[10px] border border-default bg-default px-3.5 py-2.5" data-on-duty>
+            <span class="flex items-center gap-2 text-[13px] text-default">
+                <span class="size-2 rounded-full bg-(--hm-ok)" aria-hidden="true" />
+                <span><b class="font-semibold text-ok">On duty</b><template v-if="on_duty_since"> since {{ formatDateTime(on_duty_since, 'time') }}</template></span>
+            </span>
+            <UButton size="sm" color="neutral" variant="outline" label="Off duty" :disabled="!!current" :loading="switching" data-test="go-off-duty" @click="setDuty(false)" />
+        </div>
 
         <article v-if="current" class="rounded-[10px] border border-violet-line bg-violet-50 p-3.5" data-current-task>
             <div class="flex items-center gap-3">

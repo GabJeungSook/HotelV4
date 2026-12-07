@@ -22,11 +22,20 @@ final class ChatQuery
 {
     public const GROUP = 'group';
 
-    public function __construct(private readonly CleaningQuery $cleaning) {}
+    public function __construct(
+        private readonly CleaningQuery $cleaning,
+        private readonly DutyQuery $duty,
+    ) {}
 
     public static function direct(int $housekeeperId): string
     {
         return "hk-{$housekeeperId}";
+    }
+
+    /** The housekeeper id of a direct thread (`hk-12` → 12), or null for the group thread. */
+    public static function housekeeperOf(string $thread): ?int
+    {
+        return preg_match('/^hk-(\d+)$/', $thread, $m) === 1 ? (int) $m[1] : null;
     }
 
     public static function isDesk(User $user): bool
@@ -61,7 +70,7 @@ final class ChatQuery
      * The thread list: for a housekeeper "Front desk" (their own) then "Everyone"; for the desk
      * "Everyone" then one thread per active housekeeper, the latest conversation first.
      *
-     * @return list<array{key: string, title: string, subtitle: string, unread: int, last: array<string, mixed>|null}>
+     * @return list<array{key: string, title: string, subtitle: string, unread: int, last: array<string, mixed>|null, presence?: array<string, mixed>|null}>
      */
     public function threads(User $user): array
     {
@@ -75,8 +84,11 @@ final class ChatQuery
             $housekeepers = User::query()->where('branch_id', $user->branch_id)
                 ->where('role', Role::Housekeeper)->where('is_active', true)->orderBy('name')->get();
 
+            // Each roomboy's status for the desk (Gab, 2026-12-07): online, on duty but unreachable, or off duty.
+            $presence = $this->duty->presence($housekeepers);
+
             foreach ($housekeepers as $h) {
-                $threads[] = ['key' => self::direct($h->id), 'title' => $h->name, 'subtitle' => $this->cleaning->floorsLabel($h)];
+                $threads[] = ['key' => self::direct($h->id), 'title' => $h->name, 'subtitle' => $this->cleaning->floorsLabel($h), 'presence' => $presence[$h->id] ?? null];
             }
         }
 

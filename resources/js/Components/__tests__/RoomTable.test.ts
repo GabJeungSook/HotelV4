@@ -46,9 +46,9 @@ describe('RoomTable', () => {
 
         expect(label.text()).toBe('Overdue');
         expect(label.attributes('data-tone')).toBe('bad');
-        // Overdue (-42 min) and due-out-soon (22 min) rows go red; a room with hours left does not.
-        expect(row.classes()).toContain('bg-bad-100');
-        expect(wrapper.find('tr[data-status="due_out"]').classes()).toContain('bg-bad-100');
+        // Overdue (-42 min) goes deep red, due-out-soon (22 min) red; a room with hours left does not.
+        expect(row.classes()).toContain('bg-bad-300');
+        expect(wrapper.find('tr[data-status="due_out"]').classes()).toContain('bg-bad-200');
         expect(wrapper.find('tr[data-status="occupied"]').classes().some((c) => c.startsWith('bg-bad'))).toBe(false);
     });
 
@@ -61,10 +61,11 @@ describe('RoomTable', () => {
         expect(overdue.text()).toContain('11:02 AM');
         // In the last hour the countdown ticks with seconds; past an hour it stays at minutes.
         expect(overdue.find('[data-time]').text()).toBe('42m 00s over');
-        expect(overdue.find('[data-time]').classes()).toContain('text-bad');
+        // On the red rows the countdown is the dark on-bad colour (red on red read under 3:1).
+        expect(overdue.find('[data-time]').classes()).toContain('text-on-bad');
         expect(overdue.text()).toContain('₱150.00');
         expect(dueOut.find('[data-time]').text()).toBe('22m 00s left');
-        expect(dueOut.find('[data-time]').classes()).toContain('text-warn');
+        expect(dueOut.find('[data-time]').classes()).toContain('text-on-bad');
         expect(wrapper.find('tr[data-status="occupied"] [data-time]').text()).toBe('9h 28m left');
         expect(wrapper.find('tr[data-status="held"] [data-time]').text()).toBe('hold 6:42');
         expect(wrapper.find('tr[data-status="to_clean"] [data-time]').text()).toBe('waiting 48m');
@@ -89,11 +90,22 @@ describe('RoomTable', () => {
         expect(wrapper.find('tr[data-status="blocked"]').attributes('tabindex')).toBeUndefined();
     });
 
-    it('filters occupied and sorts by urgency: due out soon, then overdue, then occupied, across floors', () => {
+    it('filters occupied and sorts by urgency: overdue, then due out soon, then occupied, across floors', () => {
         const wrapper = mountTable({ filter: 'occupied', sort: 'attention' });
 
-        // 106 due out in 22 min, 117 overdue 42 min, 205 occupied with 9h left — one flat list, no floor headers.
-        expect(numbers(wrapper)).toEqual(['106', '117', '205']);
+        // 117 overdue 42 min, 106 due out in 22 min, 205 occupied with 9h left — one flat list, no floor headers.
+        expect(numbers(wrapper)).toEqual(['117', '106', '205']);
+    });
+
+    it('turns a due-out room overdue the moment its time passes, without waiting for the server', () => {
+        // 106 was due at 12:06 PM; at 12:30 PM the server has not refreshed yet but the clock has.
+        const wrapper = mountTable({ filter: 'occupied', sort: 'attention', now: '2026-11-11T04:30:00Z' });
+        const row = wrapper.find('tr[data-status="overdue"]');
+
+        expect(numbers(wrapper)).toEqual(['117', '106', '205']);
+        expect(wrapper.findAll('tr[data-status="overdue"]')).toHaveLength(2);
+        expect(wrapper.findAll('tr[data-status="overdue"]')[1].find('[data-status-label]').text()).toBe('Overdue');
+        expect(row.classes()).toContain('hm-on-bad');
     });
 
     it('limits rows per floor with a "more rooms" line', () => {

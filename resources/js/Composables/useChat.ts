@@ -15,12 +15,20 @@ export interface ChatMessage {
     at: string;
 }
 
+/** A roomboy's status for the desk (Gab, 2026-12-07): on duty and connected, on duty but not heard from lately, or off duty. */
+export interface ChatPresence {
+    state: 'online' | 'unreachable' | 'off';
+    on_duty_since: string | null;
+    last_seen_at: string | null;
+}
+
 export interface ChatThread {
     key: string;
     title: string;
     subtitle: string;
     unread: number;
     last: ChatMessage | null;
+    presence?: ChatPresence | null;
 }
 
 export interface ChatThreads {
@@ -69,32 +77,8 @@ export const chatApi = {
     send: (thread: string, payload: { quick?: string | null; body?: string | null; room_id?: number | null }) =>
         call<{ messages: ChatMessage[] }>(route('chat.send', thread), payload),
     read: (thread: string, upTo: number) => call<ChatSummary>(route('chat.read', thread), { up_to: upTo }),
+    offDuty: (thread: string) => call<{ message: string; threads: ChatThread[] }>(route('chat.off-duty', thread), {}),
 };
 
-/** A short two-note chime from Web Audio, so no sound file is shipped. Silent if blocked. */
-export function chime(): void {
-    try {
-        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-
-        if (!Ctx) {
-            return;
-        }
-
-        const ctx = new Ctx();
-        [880, 1320].forEach((freq, i) => {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            const start = ctx.currentTime + i * 0.14;
-            osc.frequency.value = freq;
-            gain.gain.setValueAtTime(0.0001, start);
-            gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
-            osc.connect(gain).connect(ctx.destination);
-            osc.start(start);
-            osc.stop(start + 0.25);
-        });
-        setTimeout(() => void ctx.close(), 800);
-    } catch {
-        // No sound is fine; the toast and the badge still show.
-    }
-}
+/** The chat chime now lives with the desk's other sounds (and their mute switch) in useChime. */
+export { chime } from './useChime';

@@ -12,6 +12,9 @@ Schedule::command('homi:check-summaries')->everyTenMinutes()->withoutOverlapping
 Schedule::command('homi:expire-kiosk-holds')->everyMinute()->withoutOverlapping();
 Schedule::command('homi:release-no-shows')->everyFiveMinutes()->withoutOverlapping();
 
+// Roomboys who forgot to go off duty (Gab, 2026-12-07).
+Schedule::command('homi:end-long-duty')->everyFiveMinutes()->withoutOverlapping();
+
 // The nightly check of the previous business day and of the data invariants (APP_FLOW §4.21).
 Schedule::command('homi:reconcile-business-day')->dailyAt('09:00')->timezone(config('hotel.display_timezone'))->withoutOverlapping();
 Schedule::command('homi:check-invariants')->dailyAt('09:05')->timezone(config('hotel.display_timezone'))->withoutOverlapping();

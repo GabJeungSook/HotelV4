@@ -23,6 +23,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // Roomboy phone.
     Route::middleware(['role:housekeeper', 'module:housekeeping_enabled'])->prefix('housekeeping')->group(function (): void {
         Route::get('/queue', [HousekeepingController::class, 'queue'])->name('api.housekeeping.queue');
+        Route::post('/duty', [HousekeepingController::class, 'duty'])->name('api.housekeeping.duty');
+        Route::get('/pulse', [HousekeepingController::class, 'pulse'])->name('api.housekeeping.pulse');
         Route::get('/history', [HousekeepingController::class, 'history'])->name('api.housekeeping.history');
         Route::post('/tasks/{task}/start', [HousekeepingController::class, 'start'])->whereNumber('task')->name('api.housekeeping.start');
         Route::get('/tasks/{task}', [HousekeepingController::class, 'show'])->whereNumber('task')->name('api.housekeeping.show');
@@ -40,7 +42,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     });
 
     // Lobby kiosk tablet.
-    Route::middleware(['role:kiosk', 'module:kiosk_enabled'])->prefix('kiosk')->group(function (): void {
+    Route::middleware(['role:kiosk', 'module:kiosk_enabled', 'holds.expire'])->prefix('kiosk')->group(function (): void {
         Route::get('/welcome', [KioskController::class, 'welcome'])->name('api.kiosk.welcome');
         Route::get('/rooms', [KioskController::class, 'rooms'])->name('api.kiosk.rooms');
         Route::get('/offer', [KioskController::class, 'offer'])->name('api.kiosk.offer');

@@ -146,6 +146,9 @@
     --hm-bad: #b42318;
     --hm-bad-50: #fef3f2;
     --hm-bad-100: #fcd4d1;
+    --hm-bad-200: #f8b4ae; /* due-out room rows */
+    --hm-bad-300: #f1877e; /* overdue room rows */
+    --hm-on-bad: #5c140e; /* status and countdown text on the red rows: 5.4:1 on bad-300, 7.8:1 on bad-200 */
     --hm-bad-line: #fecdca;
     --hm-info: #3538cd;
     --hm-info-50: #eef4ff;
@@ -265,6 +268,9 @@
     --hm-bad: #f4837a;
     --hm-bad-50: #321719;
     --hm-bad-100: #4a2022;
+    --hm-bad-200: #64262a;
+    --hm-bad-300: #8a2f31;
+    --hm-on-bad: #ffe4e1;
     --hm-bad-line: #5a2a2b;
     --hm-info: #a4b9fc;
     --hm-info-50: #181f40;
@@ -371,6 +377,9 @@
     --color-bad: var(--hm-bad);
     --color-bad-50: var(--hm-bad-50);
     --color-bad-100: var(--hm-bad-100);
+    --color-bad-200: var(--hm-bad-200);
+    --color-bad-300: var(--hm-bad-300);
+    --color-on-bad: var(--hm-on-bad);
     --color-bad-line: var(--hm-bad-line);
     --color-info: var(--hm-info);
     --color-info-50: var(--hm-info-50);
@@ -454,6 +463,41 @@
 
 @utility tabular {
     font-variant-numeric: tabular-nums;
+}
+
+/* Text on the red board rows (due out, overdue): the status label and its dot take the dark
+   on-bad colour, since red or amber on red reads at under 3:1. */
+.hm-on-bad [data-status-label] {
+    color: var(--hm-on-bad);
+
+    & > span[aria-hidden] {
+        background-color: var(--hm-on-bad) !important;
+    }
+}
+
+/* A thin, quiet scrollbar for scroll areas inside a card (the room board): a 6 px rounded thumb
+   on no track, darker on hover. Firefox gets the standard thin bar in the same colours. */
+@utility hm-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--hm-line-strong) transparent;
+
+    &::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+    &::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+        background: var(--hm-line-strong);
+        border-radius: 999px;
+    }
+    &::-webkit-scrollbar-thumb:hover {
+        background: var(--hm-faint);
+    }
+    &::-webkit-scrollbar-button {
+        display: none;
+    }
 }
 
 /* The one table style (DESIGN_SYSTEM §5.2 DataTable, mockup v6 `.t`). Inside a padded card the

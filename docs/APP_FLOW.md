@@ -539,8 +539,9 @@ What does not change: one shared drawer per shift, a count at every shift change
 
 Screens 32 → 33 · Actions `StartCleaning`, `FinishCleaning` · [DATABASE_SCHEMA](DATABASE_SCHEMA.md) §8.11 · [TRD](TRD.md) §4.7
 
-1. The queue (32) reads `CleaningQuery::queue`: `queued` tasks on the user's `floor_user` floors, ordered by `queued_at`, with the first N marked startable (N = housekeepers of those floors with `last_seen_at` in the last 2 minutes, at least 1). It reloads every 20 seconds and touches `users.last_seen_at` at most once a minute. With no tasks it shows the empty state (35).
-2. **Start.** "Start cleaning" on a startable task: locks the room and the task. Refused if the task is not among the first N, or if the user already has a task in progress (`cleaning_tasks_one_per_cleaner`). The phone asks first ("Start cleaning Room 105?"). A Start made by mistake can be undone by the cleaner for 2 minutes ("Wrong room? Undo start", `UndoStartCleaning`): the task goes back to queued with the same `queued_at` and `due_at`, the room cleaning → uncleaned (`clean_undo`), and an audit row records it. After that, the room is finished or an admin resets it (49).
+0. **On duty.** The queue starts with the duty switch (Gab, 2026-12-07): off duty, "You're off duty" and a big **Go on duty**; on duty, "On duty since 9:05 AM" and **Off duty** (asked first; refused mid-room). Off duty, no room can be started and the roomboy does not count for N. The desk or a supervisor can set a roomboy off duty from their chat thread, and a session ends by itself after `max_duty_hours` (12). See [DATABASE_SCHEMA](DATABASE_SCHEMA.md) §4.14c.
+1. The queue (32) reads `CleaningQuery::queue`: `queued` tasks on the user's `floor_user` floors, ordered by `queued_at`, with the first N marked startable (N = housekeepers of those floors who are **on duty** with `last_seen_at` in the last 2 minutes, at least 1). It reloads every 20 seconds and touches `users.last_seen_at` at most once a minute. With no tasks it shows the empty state (35).
+2. **Start.** "Start cleaning" on a startable task: locks the room and the task. Refused if the user is off duty ("Go on duty first."), if the task is not among the first N, or if the user already has a task in progress (`cleaning_tasks_one_per_cleaner`). The phone asks first ("Start cleaning Room 105?"). A Start made by mistake can be undone by the cleaner for 2 minutes ("Wrong room? Undo start", `UndoStartCleaning`): the task goes back to queued with the same `queued_at` and `due_at`, the room cleaning → uncleaned (`clean_undo`), and an audit row records it. After that, the room is finished or an admin resets it (49).
 3. Writes `cleaning_tasks.status = in_progress`, `started_at`, `cleaned_by`. Room `uncleaned → cleaning`. Opens 33 with the timer against `cleaning_target_minutes`.
 4. **Finish.** "Room is ready": locks the room and the task (`in_progress`, `cleaned_by` = this user). Refused if the room has an active stay.
 5. Writes `cleaning_tasks.status = done`, `finished_at`, `is_late` (finished after `due_at`), `result = ready`. Room `cleaning → available`. Returns to the queue.
@@ -557,13 +558,14 @@ Gab, 2026-12-02. No websockets: every screen checks for new messages every `hote
 2. **Roomboy (app Chat tab, web `/housekeeping/chat`).** Two tabs, Front desk and Everyone. One-tap quick messages (`hotel.chat.quick`: Need towels or linens, Need supplies, Guest is still inside, Found a lost item, Something is broken), an optional room from their floors, and a text box (500 characters). The Chat tab shows the unread count; a message arriving on another tab buzzes the phone with a banner and Open.
 3. **Front desk (every front desk screen).** A chat button in the top bar with the unread count. A new message plays a short chime and shows a toast (sender, room, text) with Reply for 10 seconds. The side panel lists Everyone, then each roomboy by latest message; a thread has the desk's quick answers (`hotel.chat.desk_quick`: On it, Someone is coming up, Thank you) and a text box. Enter sends.
 4. **Read.** A thread open on screen is read up to its newest message (`MarkChatRead`); the badge counts messages from others after that.
-5. **Not in v1.** Photos, and phone notifications while the app is closed (push is phase 3): the roomboy sees messages when the app is open.
+5. **Status.** On the desk, each roomboy's thread shows a dot and a line: green **Online** (on duty and connected), amber **On duty · not reachable** (no contact for over 2 minutes), grey **Off duty**. An open thread with a roomboy on duty has **Set off duty** (asked first).
+6. **Not in v1.** Photos. Phone notifications while the app is in the background come from the Android app's on-duty service (it checks `/api/housekeeping/pulse` every 30 s); with the app off duty or closed on iPhone, the roomboy sees messages when the app is open.
 
 ### 4.18 Kiosk: the full guest flow
 
 Screens 27 → 28 → 29 → 30 · Action `HoldRoom` · Service `RoomRotation` · [TRD](TRD.md) §4.8
 
-1. **Welcome (27).** Reads `branches.house_rules` and the count of rooms the kiosk may offer. Reloads every 20 seconds. With no room free in any type it shows "All rooms are taken" (31); when the heartbeat fails it shows "The kiosk is offline" (31b) and takes no input.
+1. **Welcome (27).** Reads `branches.house_rules` and the count of rooms the kiosk may offer. Reloads every 20 seconds. With no room free in any type it shows "No Vacancy" (31); when the heartbeat fails it shows "The kiosk is offline" (31b) and takes no input.
 2. The guest taps the screen.
 3. **Room and hours (28).** For each active room type, `RoomRotation` picks one room: `available`, `is_kiosk_enabled`, no active stay, no reservation arriving in the period; never-used rooms first, then the oldest `last_checkout_at`, then room number. A type with no room shows "Full". Reads `rates` for the hour options. The guest picks a type and the hours and presses Next.
 4. **Your name (29).** The guest types a name (at least 3 letters) and optionally a mobile number (all 11 digits or blank). A discount with `kiosk_enabled` that is allowed on the chosen rate is shown as applied. The summary shows room, discount, deposit and the total to pay at the front desk, all computed by the server. The form carries a new `idempotency_key`.
@@ -867,7 +869,7 @@ stateDiagram-v2
 | 42 | A cleaning never finishes | "Cleaning stuck" on the attention list with "Reset task" (49) | Reset sets the task to `reset`, queues a new one and returns the room to `uncleaned`. |
 | 43 | A shift is left open for hours | "Shift open too long" with "Force close" (49) | Force close needs a count and a PIN and sets `is_force_closed = 1`. |
 | 44 | The kiosk loses its connection | "The kiosk is offline. Please check in at the front desk." (31b) | No hold can be created; it reconnects by itself and returns to 27. |
-| 45 | No room is free for the kiosk | "All rooms are taken right now" (31); a single full type shows "Full" (28) | Rechecks every 20 s. |
+| 45 | No room is free for the kiosk | "No Vacancy" (31); a single full type shows "Full" (28) | Rechecks every 20 s. |
 | 46 | The kiosk guest walks away mid-flow | The welcome screen (27) | Idle reset after 60 s; nothing was saved before "Hold my room". |
 | 47 | The kiosk guest types an incomplete mobile number | "Enter all 11 digits, or leave it blank."; "Hold my room" stays grey (29) | Validation on the kiosk and again on the server. |
 | 48 | A reservation overlaps another stay | The form says the room is not free for those dates (58) | `NotAvailable`; nothing is saved. |
@@ -955,7 +957,7 @@ All 71 mockup frames: 63 numbered screens and 8 variants (2b, 4b, 4c, 31b, 37a, 
 | 38b | Close the day | `/reports/daily/close` | `Reports/CloseDay.vue` | F12 | Planned |
 | 39 | Owner summary | `/owner/summary` | `Owner/Summary.vue` | F14 | Planned |
 | 40 | Occupancy and guests | `/reports/occupancy` | `Reports/Occupancy.vue` | F12 | Planned |
-| 41 | Housekeeping report | `/reports/housekeeping` | `Reports/Housekeeping.vue` | F12 | Planned |
+| 41 | Housekeeping report: **List** (a day or shift: cleans, average, late, penalties, clean time by room type, slowest cleans, who was on duty), **Calendar** (`?view=calendar&week=`: a week, one row per roomboy, each day's on-duty time and cleans) and **Duty** (`?view=duty&range=day\|week\|month\|overall`: every on/off duty session, CSV) — Gab, 2026-12-07 | `/reports/housekeeping` | `Reports/Housekeeping.vue` | F12 | Built |
 | 42 | Inventory report | `/reports/inventory` | `Reports/Inventory.vue` | F12 | Planned |
 | 43 | Audit trail | `/reports/audit` | `Reports/Audit.vue` | F15 | Planned |
 | 44 | Admin — rooms | `/admin/rooms` | `Admin/Rooms.vue` | F13 | Planned |

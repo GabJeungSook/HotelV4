@@ -79,7 +79,10 @@ it('serves the roomboy queue, start, cleaning screen, finish and history', funct
     $task = ($this->leave)('101');
     Sanctum::actingAs(Hotel::user('dodong.lumayag'), ['housekeeper']);
 
-    $this->getJson('/api/housekeeping/queue')->assertOk()->assertJsonStructure(['user_name', 'floors', 'tasks', 'current']);
+    $this->getJson('/api/housekeeping/queue')->assertOk()->assertJsonStructure(['user_name', 'floors', 'tasks', 'current'])->assertJsonPath('on_duty', false);
+    // Off duty, a room cannot be started; the duty switch puts them on (Gab, 2026-12-07).
+    $this->postJson("/api/housekeeping/tasks/{$task->id}/start")->assertStatus(422)->assertJsonPath('message', 'Go on duty first.');
+    $this->postJson('/api/housekeeping/duty', ['on' => true])->assertOk()->assertJsonPath('on_duty', true);
     $this->postJson("/api/housekeeping/tasks/{$task->id}/start")->assertOk();
     $this->getJson("/api/housekeeping/tasks/{$task->id}")->assertOk();
     $this->postJson("/api/housekeeping/tasks/{$task->id}/finish", ['result' => 'ready'])->assertOk()->assertJsonPath('message', 'Room 101 is ready for the next guest.');

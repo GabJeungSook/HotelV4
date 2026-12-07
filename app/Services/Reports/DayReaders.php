@@ -28,6 +28,7 @@ use App\Models\Stay;
 use App\Models\StayRoom;
 use App\Models\TransferReason;
 use App\Models\User;
+use App\Support\Clock;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -627,6 +628,102 @@ trait DayReaders
         ];
     }
 
+    /**
+     * Kiosk history (new report, admin and supervisor): every room picked at the lobby kiosk over
+     * a day, week, month or since the first one, newest first. One row per kiosk hold with what
+     * became of it: still held, came to the desk and checked in, checked out, expired (the guest
+     * never came back) or released by the desk. Plus the checkouts guests asked for at the kiosk.
+     * Read-only from stays; a hold has no ledger row, so the amount is the quoted price.
+     *
+     * @return array<string, mixed>
+     */
+    public function kioskHistory(int $branchId, string $date, string $range = 'day', string $outcome = 'all'): array
+    {
+        $overall = $range === 'overall';
+        $base = fn () => Stay::query()->withoutGlobalScopes()->where('branch_id', $branchId);
+
+        if ($overall) {
+            $first = $base()->where('source', 'kiosk')->min('created_at');
+            $from = $first === null ? $this->clock->localDate() : CarbonImmutable::parse((string) $first, 'UTC')->setTimezone(Clock::displayTimezone())->toDateString();
+            $to = $this->clock->localDate();
+            [$start, $end] = [null, null];
+        } else {
+            $days = BusinessDay::range($date, $range);
+            [$from, $to] = [$days[0], (string) end($days)];
+            [$start] = $this->days->window($branchId, $from);
+            [, $end] = $this->days->window($branchId, $to);
+        }
+        $within = fn ($q, string $column) => $overall ? $q->whereNotNull($column) : $q->whereBetween($column, [$start, $end]);
+
+        $names = User::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))->pluck('name', 'id');
+        $typeNames = RoomType::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('name', 'id');
+        $roomNo = Room::query()->withoutGlobalScopes()->where('branch_id', $branchId)->pluck('number', 'id');
+
+        $holds = $within($base()->where('source', 'kiosk')->where('state', '!=', StayState::Reserved), 'created_at')
+            ->orderByDesc('created_at')->orderByDesc('id')->get();
+
+        $counts = ['held' => 0, 'checked_in' => 0, 'checked_out' => 0, 'expired' => 0, 'released' => 0];
+        $rows = [];
+        foreach ($holds as $s) {
+            $result = match ($s->state) {
+                StayState::Held => 'held',
+                StayState::CheckedIn => 'checked_in',
+                StayState::CheckedOut => 'checked_out',
+                StayState::Expired => 'expired',
+                default => 'released',
+            };
+            $counts[$result]++;
+            $rows[] = [
+                'id' => $s->id,
+                'held_at' => $s->created_at?->toIso8601String(),
+                'code' => $s->code,
+                'guest' => $s->guest_name,
+                'room' => (string) ($roomNo[$s->room_id] ?? ''),
+                'room_type' => (string) ($typeNames[$s->room_type_id] ?? ''),
+                'option' => self::stayOption($s),
+                'amount' => $s->quoted_amount?->centavos() ?? 0,
+                'outcome' => $result,
+                'came_back_at' => $s->checked_in_at?->toIso8601String(),
+                'wait_minutes' => $s->checked_in_at === null || $s->created_at === null ? null : intdiv($s->checked_in_at->getTimestamp() - $s->created_at->getTimestamp(), 60),
+                'checked_in_by' => (string) ($names[$s->checked_in_by] ?? ''),
+                'checked_out_at' => $s->checked_out_at?->toIso8601String(),
+                'ended_at' => in_array($result, ['expired', 'released'], true) ? ($result === 'expired' ? $s->hold_expires_at : $s->updated_at)?->toIso8601String() : null,
+            ];
+        }
+
+        $requests = $within($base(), 'checkout_requested_at')->orderByDesc('checkout_requested_at')->get();
+        $checkouts = $requests->map(fn (Stay $s): array => [
+            'id' => $s->id,
+            'requested_at' => $s->checkout_requested_at?->toIso8601String(),
+            'code' => $s->code,
+            'guest' => $s->guest_name,
+            'room' => (string) ($roomNo[$s->room_id] ?? ''),
+            'checked_out_at' => $s->checked_out_at?->toIso8601String(),
+            'checked_out_by' => (string) ($names[$s->checked_out_by] ?? ''),
+        ])->values()->all();
+
+        $total = count($rows);
+        $cameBack = $counts['checked_in'] + $counts['checked_out'];
+
+        if ($outcome !== 'all') {
+            $rows = array_values(array_filter($rows, static fn (array $r): bool => $r['outcome'] === $outcome));
+        }
+
+        return [
+            'date' => $date,
+            'range' => $range,
+            'from' => $from,
+            'to' => $to,
+            'outcome' => $outcome,
+            'total' => $total,
+            'came_back' => $cameBack,
+            'came_back_pct' => $total === 0 ? null : (int) round($cameBack * 100 / $total),
+            'counts' => $counts,
+            'rows' => $rows,
+            'checkouts' => $checkouts,
+        ];
+    }
+
     /** The stay-option label for a movement (e.g. "6 hrs", "overnight", "3 days"). */
     private static function stayOption(Stay $s): string
     {
@@ -670,7 +767,7 @@ trait DayReaders
     {
         [$start, $end] = $shift === null ? $this->days->window($branchId, $date) : [$shift->opened_at, $shift->closed_at ?? $this->clock->now()];
         $tasks = CleaningTask::query()->withoutGlobalScopes()
-            ->with(['room' => fn ($q) => $q->withoutGlobalScopes(), 'cleaner', 'stay' => fn ($q) => $q->withoutGlobalScopes()])
+            ->with(['room' => fn ($q) => $q->withoutGlobalScopes()->with(['roomType' => fn ($q) => $q->withoutGlobalScopes()]), 'cleaner', 'stay' => fn ($q) => $q->withoutGlobalScopes()])
             ->where('branch_id', $branchId)
             ->where('status', CleaningStatus::Done)
             ->whereBetween('finished_at', [$start, $end])
@@ -722,6 +819,9 @@ trait DayReaders
                 'penalty' => (int) $tasks->sum(fn (CleaningTask $t): int => $t->penalty_amount?->centavos() ?? 0),
             ],
             'late' => $late,
+            // How long rooms took (by room type, slowest) and who was on duty (Gab, 2026-12-07).
+            ...$this->cleanTimes($tasks),
+            'duty' => $this->dutyInWindow($branchId, $start, $end),
         ];
     }
 

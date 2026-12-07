@@ -10,6 +10,7 @@ use App\Enums\CleaningTrigger;
 use App\Enums\Role;
 use App\Models\Branch;
 use App\Models\CleaningTask;
+use App\Models\DutySession;
 use App\Models\User;
 use App\Support\Clock;
 use Carbon\CarbonImmutable;
@@ -33,7 +34,10 @@ final class CleaningQuery
         return array_map('intval', DB::table('floor_user')->where('user_id', $user->id)->pluck('floor_id')->all());
     }
 
-    /** Housekeepers of any of these floors with last_seen_at in the last online_minutes, at least 1. */
+    /**
+     * Housekeepers of any of these floors who are on duty and were seen in the last online_minutes,
+     * at least 1. Off-duty roomboys never count, even with the app open (Gab, 2026-12-07).
+     */
     public function online(User $user): int
     {
         $floors = $this->floorIds($user);
@@ -44,10 +48,22 @@ final class CleaningQuery
             ->where('role', Role::Housekeeper)
             ->where('is_active', true)
             ->where('last_seen_at', '>=', $since)
+            ->whereExists(fn ($q) => $q->from('duty_sessions')->whereColumn('duty_sessions.user_id', 'users.id')->whereNull('duty_sessions.ended_at'))
             ->whereExists(fn ($q) => $q->from('floor_user')->whereColumn('floor_user.user_id', 'users.id')->whereIn('floor_user.floor_id', $floors))
             ->count();
 
         return max(1, $count);
+    }
+
+    /** The roomboy's open duty session, if they are on duty. */
+    public function openDuty(User $user): ?DutySession
+    {
+        return DutySession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('ended_at')->first();
+    }
+
+    public function onDuty(User $user): bool
+    {
+        return $this->openDuty($user) !== null;
     }
 
     /** The user's own task in progress, if any (cleaning_tasks_one_per_cleaner allows one). */
@@ -66,7 +82,7 @@ final class CleaningQuery
      */
     public function startableIds(User $user): array
     {
-        if ($this->inProgress($user) !== null) {
+        if ($this->inProgress($user) !== null || ! $this->onDuty($user)) {
             return [];
         }
 
@@ -87,7 +103,8 @@ final class CleaningQuery
 
         /** @var list<CleaningTask> $tasks */
         $tasks = $this->queuedQuery($user)->with(['room.roomType'])->get()->all();
-        $startable = $current === null ? array_slice(array_map(static fn (CleaningTask $t): int => $t->id, $tasks), 0, $online) : [];
+        $duty = $this->openDuty($user);
+        $startable = $current === null && $duty !== null ? array_slice(array_map(static fn (CleaningTask $t): int => $t->id, $tasks), 0, $online) : [];
 
         $rows = [];
         $nextShown = false;
@@ -95,8 +112,8 @@ final class CleaningQuery
             $canStart = in_array($task->id, $startable, true);
             $waiting = intdiv($now->getTimestamp() - $task->queued_at->getTimestamp(), 60);
             $urgent = $waiting >= $branch->cleaning_urgent_minutes;
-            // The first task that is not startable says "Next in line" (32, edge case 39).
-            $next = ! $canStart && $current === null && ! $nextShown;
+            // The first task that is not startable says "Next in line" (32, edge case 39); off duty, none does.
+            $next = ! $canStart && $current === null && $duty !== null && ! $nextShown;
             $nextShown = $nextShown || $next;
 
             $rows[] = [
@@ -115,6 +132,9 @@ final class CleaningQuery
         return [
             'floors' => $this->floorsLabel($user),
             'online' => $online,
+            'on_duty' => $duty !== null,
+            'on_duty_since' => $duty?->started_at?->toIso8601String(),
+            'max_duty_hours' => (int) config('hotel.housekeeping.max_duty_hours', 12),
             'tasks' => $rows,
             'current' => $current === null ? null : [
                 'id' => $current->id,
@@ -276,13 +296,23 @@ final class CleaningQuery
     /** @return Builder<CleaningTask> */
     private function queuedQuery(User $user): Builder
     {
+        return $this->queuedOnFloors($user)
+            ->orderBy('cleaning_tasks.queued_at')
+            ->orderBy('cleaning_tasks.id');
+    }
+
+    /**
+     * The rooms waiting to be cleaned on the user's floors, unordered (the phone's pulse).
+     *
+     * @return Builder<CleaningTask>
+     */
+    public function queuedOnFloors(User $user): Builder
+    {
         return CleaningTask::query()
             ->select('cleaning_tasks.*')
             ->join('rooms', 'rooms.id', '=', 'cleaning_tasks.room_id')
             ->where('cleaning_tasks.status', CleaningStatus::Queued)
-            ->whereIn('rooms.floor_id', $this->floorIds($user))
-            ->orderBy('cleaning_tasks.queued_at')
-            ->orderBy('cleaning_tasks.id');
+            ->whereIn('rooms.floor_id', $this->floorIds($user));
     }
 
     /** "Standard · checked out 12:04 PM · clean by 4:04 PM" (32). */

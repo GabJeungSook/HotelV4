@@ -31,6 +31,7 @@ use App\Queries\ReportQuery;
 use App\Queries\StayQuery;
 use App\Services\Reports\BusinessDay;
 use App\Services\Reports\DayReaders;
+use App\Services\Reports\HousekeepingReaders;
 use App\Services\Reports\ShiftReaders;
 use App\Services\Reports\ZTabs;
 use App\Support\Clock;
@@ -51,6 +52,7 @@ use Illuminate\Support\Collection;
 final class ReportService
 {
     use DayReaders;
+    use HousekeepingReaders;
     use ShiftReaders;
     use ZTabs;
 

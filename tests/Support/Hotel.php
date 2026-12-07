@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Actions\Housekeeping\GoOnDuty;
 use App\Actions\Shifts\CloseShift;
 use App\Actions\Shifts\HandOverShift;
 use App\Actions\Shifts\OpenShift;
@@ -60,6 +61,14 @@ final class Hotel
     public static function supervisor(): User
     {
         return self::user('carol.villanueva');
+    }
+
+    /** Put housekeepers on duty (GoOnDuty), as the queue and Start require (Gab, 2026-12-07). */
+    public static function onDuty(string ...$usernames): void
+    {
+        foreach ($usernames as $username) {
+            app(GoOnDuty::class)->handle(self::user($username));
+        }
     }
 
     public static function room(string $number): Room

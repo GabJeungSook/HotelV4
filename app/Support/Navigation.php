@@ -84,6 +84,7 @@ final class Navigation
                 ['key' => 'occupancy', 'label' => 'Occupancy', 'route' => 'reports.occupancy', 'icon' => 'i-solar-bed-bold-duotone', 'roles' => self::REPORTS_FULL, 'parent' => 'reports-menu'],
                 ['key' => 'housekeeping-report', 'label' => 'Housekeeping', 'route' => 'reports.housekeeping', 'icon' => 'i-solar-broom-bold-duotone', 'roles' => self::REPORTS_FULL, 'parent' => 'reports-menu'],
                 ['key' => 'inventory', 'label' => 'Inventory', 'route' => 'reports.inventory', 'icon' => 'i-solar-box-bold-duotone', 'roles' => self::REPORTS_FULL, 'parent' => 'reports-menu'],
+                ['key' => 'kiosk-history', 'label' => 'Kiosk history', 'route' => 'reports.kiosk', 'icon' => 'i-solar-monitor-bold-duotone', 'roles' => [Role::Admin, Role::Supervisor], 'module' => 'kiosk_enabled', 'parent' => 'reports-menu', 'subtitle' => 'Rooms held at the kiosk and what became of them'],
                 ['key' => 'audit', 'label' => 'Audit trail', 'route' => 'reports.audit', 'icon' => 'i-solar-lock-bold-duotone', 'roles' => self::REPORTS_FULL, 'parent' => 'reports-menu'],
                 ['key' => 'stats', 'label' => 'Stats', 'route' => 'stats', 'icon' => 'i-solar-graph-up-bold-duotone', 'roles' => [Role::Admin, Role::Owner], 'subtitle' => 'Totals and trends for any period'],
             ]],

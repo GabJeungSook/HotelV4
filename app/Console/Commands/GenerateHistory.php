@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\Housekeeping\FinishCleaning;
+use App\Actions\Housekeeping\GoOffDuty;
+use App\Actions\Housekeeping\GoOnDuty;
 use App\Actions\Housekeeping\StartCleaning;
 use App\Actions\Owner\CreateBranch;
 use App\Actions\Pos\CompleteSale;
@@ -21,6 +23,7 @@ use App\Enums\BranchStatus;
 use App\Enums\CashMovementKind;
 use App\Enums\CleaningResult;
 use App\Enums\CleaningStatus;
+use App\Enums\DutyEndReason;
 use App\Enums\PaymentMethod;
 use App\Enums\PosMode;
 use App\Enums\ProductKind;
@@ -352,6 +355,11 @@ final class GenerateHistory extends Command
         $finish = app(FinishCleaning::class);
         $base = app(Clock::class)->now();
 
+        // Roomboys clean only while on duty (Gab, 2026-12-07): on for the clean-up, off after it.
+        foreach ($housekeepers as $hk) {
+            app(GoOnDuty::class)->handle($hk);
+        }
+
         do {
             $cleaned = false;
             foreach ($housekeepers as $hk) {
@@ -372,6 +380,10 @@ final class GenerateHistory extends Command
                 $cleaned = true;
             }
         } while ($cleaned);
+
+        foreach ($housekeepers as $hk) {
+            app(GoOffDuty::class)->handle($hk, $hk, DutyEndReason::Roomboy);
+        }
 
         $this->setClock($base);
     }

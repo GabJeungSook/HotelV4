@@ -27,7 +27,10 @@ final class ReportRequest extends FormRequest
     {
         return [
             'date' => ['nullable', 'date_format:Y-m-d'],
-            'range' => ['nullable', 'in:day,week,month'],
+            'range' => ['nullable', $this->routeIs('reports.kiosk', 'reports.housekeeping') ? 'in:day,week,month,overall' : 'in:day,week,month'], // "overall": kiosk history and the duty log only
+            'view' => ['nullable', 'in:list,calendar,duty'],
+            'week' => ['nullable', 'date_format:Y-m-d'],
+            'outcome' => ['nullable', 'in:all,held,checked_in,checked_out,expired,released'],
             'tab' => ['nullable', 'in:'.implode(',', self::TABS)],
             'type' => ['nullable', 'in:'.implode(',', self::AUDIT_TYPES)],
             'user' => ['nullable', 'integer'],

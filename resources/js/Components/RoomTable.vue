@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { useElementBounding, useWindowSize } from '@vueuse/core';
+import { computed, useTemplateRef } from 'vue';
 import type { RoomDisplayStatus } from '@/types/ui';
 import EmptyState from './EmptyState.vue';
 import RoomRow, { type BoardRoom } from './RoomRow.vue';
@@ -23,11 +24,20 @@ const props = withDefaults(
         limit?: number;
         loading?: boolean;
         now?: string | number | Date;
+        /** Fit the screen: the card stops at the bottom of the window and only the rows scroll, under a fixed header. */
+        fit?: boolean;
     }>(),
-    { floors: () => [], filter: 'all', sort: 'number', limit: undefined, loading: false, now: () => Date.now() },
+    { floors: () => [], filter: 'all', sort: 'number', limit: undefined, loading: false, now: () => Date.now(), fit: false },
 );
 
 const emit = defineEmits<{ select: [room: BoardRoom] }>();
+
+// With `fit`, the scroll area runs from where it starts down to the bottom of the window, less the
+// page's bottom padding, so the page itself never scrolls; at least 18rem on a very short window.
+const scroller = useTemplateRef<HTMLElement>('scroller');
+const { top: scrollerTop } = useElementBounding(scroller);
+const { height: windowHeight } = useWindowSize();
+const fitStyle = computed(() => (props.fit ? { maxHeight: `${Math.max(288, Math.floor(windowHeight.value - scrollerTop.value - 30))}px` } : undefined));
 
 const filters: Record<RoomFilter, RoomDisplayStatus[] | null> = {
     all: null,
@@ -39,11 +49,11 @@ const filters: Record<RoomFilter, RoomDisplayStatus[] | null> = {
     held: ['held'],
 };
 
-// Urgency order (sort = attention): about to be over first, then overdue, then occupied, then
-// vacant, then the rooms that are not in play (held, housekeeping, blocked).
+// Urgency order (sort = attention): overdue first, then about to be over, then occupied, then
+// vacant, then the rooms that are not in play (held, housekeeping, blocked) (Gab, 2026-12-07).
 const urgencyRank: Record<RoomDisplayStatus, number> = {
-    due_out: 0,
-    overdue: 1,
+    overdue: 0,
+    due_out: 1,
     occupied: 2,
     vacant: 3,
     held: 4,
@@ -72,9 +82,26 @@ function byUrgency(a: BoardRoom, b: BoardRoom): number {
     return byNumber(a, b);
 }
 
+// The server's status is as of its last refresh; the clock ticks every second. A room whose due-out
+// time has just passed shows, filters and sorts as overdue at once, with its minutes kept current.
+const nowMs = computed(() => new Date(props.now as string | number | Date).getTime());
+function live(room: BoardRoom): BoardRoom {
+    if ((room.status !== 'occupied' && room.status !== 'due_out') || !room.dueOutAt) {
+        return room;
+    }
+
+    const due = new Date(room.dueOutAt).getTime();
+
+    return due <= nowMs.value ? { ...room, status: 'overdue', minutes: Math.floor((due - nowMs.value) / 60000) } : room;
+}
+
 const groups = computed(() => {
     const allowed = filters[props.filter];
-    const pick = (rooms: BoardRoom[]): BoardRoom[] => (allowed ? rooms.filter((r) => allowed.includes(r.status)) : [...rooms]);
+    const pick = (rooms: BoardRoom[]): BoardRoom[] => {
+        const now = rooms.map(live);
+
+        return allowed ? now.filter((r) => allowed.includes(r.status)) : now;
+    };
 
     // Urgency is a single list across floors, so the most pressing rooms sit at the very top.
     if (props.sort === 'attention') {
@@ -104,14 +131,15 @@ const groups = computed(() => {
 </script>
 
 <template>
-    <div class="overflow-hidden rounded-card border border-default bg-default">
+    <!-- `isolate` keeps the sticky header's layer inside this card, so overlays (chat, slideovers) always cover it. -->
+    <div class="isolate overflow-hidden rounded-card border border-default bg-default">
         <div v-if="loading" class="flex flex-col gap-3 p-4" aria-hidden="true" data-skeleton>
             <USkeleton v-for="i in 10" :key="i" class="h-5" :class="i % 3 === 0 ? 'w-4/5' : 'w-full'" />
         </div>
         <EmptyState v-else-if="groups.length === 0" icon="i-solar-bed-bold-duotone" title="No rooms to show" text="No room matches this filter." />
-        <div v-else class="relative overflow-x-auto">
+        <div v-else ref="scroller" class="relative overflow-x-auto" :class="fit && 'hm-scroll overflow-y-auto overscroll-contain'" :style="fitStyle" :data-fit="fit || undefined">
             <table class="w-full border-collapse">
-                <thead>
+                <thead :class="fit && 'sticky top-0 z-10 shadow-[0_1px_0_var(--hm-line)]'">
                     <tr class="border-y border-default bg-thead text-left text-xs leading-[18px] text-muted">
                         <th scope="col" class="py-2.5 ps-5 pe-2 font-medium">Room</th>
                         <th scope="col" class="px-2 py-2.5 font-medium">Type</th>

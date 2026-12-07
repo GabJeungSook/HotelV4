@@ -3,6 +3,7 @@ import type { DropdownMenuItem } from '@nuxt/ui';
 import { Link } from '@inertiajs/vue3';
 import { useColorMode } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
+import { setSound, soundOn } from '@/Composables/useChime';
 import { type NavGroup, type NavItem, roleText } from '@/types/ui';
 import HomiLogo from './HomiLogo.vue';
 import PersonAvatar from './PersonAvatar.vue';
@@ -74,6 +75,19 @@ const userItems = computed<DropdownMenuItem[][]>(() => [
         { label: 'Light', icon: 'i-solar-sun-2-bold-duotone', type: 'checkbox', checked: mode.value === 'light', onSelect: () => (mode.value = 'light') },
         { label: 'Dark', icon: 'i-solar-moon-bold-duotone', type: 'checkbox', checked: mode.value === 'dark', onSelect: () => (mode.value = 'dark') },
         { label: 'System', icon: 'i-solar-monitor-bold-duotone', type: 'checkbox', checked: mode.value === 'auto', onSelect: () => (mode.value = 'auto') },
+    ],
+    // Chimes for chat and the due-out / overdue alerts, on or off for this computer only.
+    [
+        {
+            label: 'Sound alerts',
+            icon: soundOn.value ? 'i-solar-volume-loud-bold-duotone' : 'i-solar-volume-cross-bold-duotone',
+            type: 'checkbox',
+            checked: soundOn.value,
+            onSelect: (e: Event) => {
+                e.preventDefault(); // keep the menu open so the tick visibly changes
+                setSound(!soundOn.value);
+            },
+        },
     ],
     [{ label: 'Sign out', icon: 'i-solar-logout-2-bold-duotone', onSelect: () => emit('signOut') }],
 ]);

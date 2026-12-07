@@ -329,7 +329,7 @@ const reportDate = ref('2026-11-11');
             <EmptyState compact title="No sales in this period" />
             <USkeleton class="mt-2 h-3.5 w-full" />
             <USkeleton class="mt-1.5 h-3.5 w-[70%]" />
-            <EmptyState v-if="kiosk" title="All rooms are taken" text="Please ask at the front desk." icon="i-solar-bed-bold-duotone" size="kiosk" />
+            <EmptyState v-if="kiosk" title="No Vacancy" text="Please ask at the front desk." icon="i-solar-bed-bold-duotone" size="kiosk" />
         </Block>
 
         <Block title="Slip — 80 mm thermal (preview)">

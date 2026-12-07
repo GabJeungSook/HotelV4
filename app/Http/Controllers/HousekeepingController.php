@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Actions\Housekeeping\FinishCleaning;
+use App\Actions\Housekeeping\GoOffDuty;
+use App\Actions\Housekeeping\GoOnDuty;
 use App\Actions\Housekeeping\StartCleaning;
 use App\Actions\Housekeeping\UndoStartCleaning;
 use App\Enums\CleaningResult;
+use App\Enums\DutyEndReason;
+use App\Http\Requests\DutyRequest;
 use App\Http\Requests\FinishCleaningRequest;
 use App\Models\CleaningTask;
 use App\Models\User;
@@ -37,6 +41,22 @@ final class HousekeepingController extends Controller
             'user_name' => $user->name,
             ...$this->cleaning->queue($user),
         ]);
+    }
+
+    /** The On duty / Off duty switch on the queue (Gab, 2026-12-07). */
+    public function duty(DutyRequest $request, GoOnDuty $on, GoOffDuty $off): RedirectResponse
+    {
+        $user = $this->user($request);
+
+        if ($request->boolean('on')) {
+            $on->handle($user);
+            Inertia::flash('toast', ['type' => 'success', 'message' => 'You are on duty.']);
+        } else {
+            $off->handle($user, $user, DutyEndReason::Roomboy);
+            Inertia::flash('toast', ['type' => 'info', 'message' => 'You are off duty.']);
+        }
+
+        return redirect()->route('housekeeping.index');
     }
 
     public function start(Request $request, CleaningTask $task, StartCleaning $start): RedirectResponse

@@ -6,6 +6,10 @@ namespace App\Http\Controllers;
 
 use App\Actions\Chat\MarkChatRead;
 use App\Actions\Chat\SendChatMessage;
+use App\Actions\Housekeeping\GoOffDuty;
+use App\Enums\DutyEndReason;
+use App\Enums\Role;
+use App\Exceptions\ActionRefused;
 use App\Http\Requests\SendChatMessageRequest;
 use App\Models\User;
 use App\Queries\ChatQuery;
@@ -37,6 +41,25 @@ final class ChatController extends Controller
             ...$this->chat->compose($user),
             'poll' => (int) config('hotel.chat.poll_seconds', 5),
         ]);
+    }
+
+    /**
+     * "Set off duty" from a roomboy's thread (Gab, 2026-12-07): the front desk or a supervisor ends
+     * the duty of a roomboy who forgot to. Returns the threads with the new status.
+     */
+    public function offDuty(Request $request, string $thread, GoOffDuty $offDuty): JsonResponse
+    {
+        $user = $this->user($request);
+        $id = ChatQuery::housekeeperOf($thread);
+        $roomboy = $id === null ? null : User::query()->where('role', Role::Housekeeper)->find($id);
+
+        if ($roomboy === null || ! $this->chat->canUse($user, $thread)) {
+            throw ActionRefused::because('This roomboy could not be found.');
+        }
+
+        $offDuty->handle($user, $roomboy, DutyEndReason::Desk);
+
+        return response()->json(['message' => "{$roomboy->name} is off duty.", 'threads' => $this->chat->threads($user)]);
     }
 
     /** One thread: the last 60 messages, or those after ?after= (polling). */
