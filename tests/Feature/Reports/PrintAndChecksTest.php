@@ -63,7 +63,7 @@ it('invariant 7: a day’s shift totals equal the day read from the ledger', fun
 });
 
 it('schedules the nightly check at 09:00 and the invariants at 09:05, Manila time', function (): void {
-    $events = collect(app(Schedule::class)->events())->keyBy(fn ($e) => (string) preg_replace('/^.*artisan"? /', '', (string) $e->command));
+    $events = collect(app(Schedule::class)->events())->keyBy(fn ($e) => (string) preg_replace('/^.*artisan[\'"]? /', '', (string) $e->command));
 
     expect($events['homi:reconcile-business-day']->expression)->toBe('0 9 * * *')
         ->and($events['homi:reconcile-business-day']->timezone)->toBe('Asia/Manila')

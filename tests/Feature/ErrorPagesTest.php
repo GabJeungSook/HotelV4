@@ -87,9 +87,12 @@ it('shows the not-found page to visitors and staff', function (): void {
 it('shows the update page during maintenance', function (): void {
     $this->app->maintenanceMode()->activate([]);
 
-    $this->get('/')->assertStatus(503)->assertInertia(fn (Assert $page) => $page->component('Errors/Error')->where('status', 503));
-
-    $this->app->maintenanceMode()->deactivate();
+    try {
+        $this->get('/')->assertStatus(503)->assertInertia(fn (Assert $page) => $page->component('Errors/Error')->where('status', 503));
+    } finally {
+        // Always leave maintenance mode: a failed assertion must not leave the app (and later tests) on 503.
+        $this->app->maintenanceMode()->deactivate();
+    }
 });
 
 it('sends a form posted after the session ended back to the sign-in', function (): void {
