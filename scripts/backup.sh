@@ -29,7 +29,7 @@ TMP="$FILE.part"
 
 # --single-transaction: a consistent snapshot of the InnoDB tables without locking the front desk.
 "$MYSQLDUMP" --host="${HOST:-127.0.0.1}" --port="${PORT:-3306}" ${DBUSER:+--user="$DBUSER"} \
-    --single-transaction --quick --routines --triggers --events --hex-blob \
+    --single-transaction --no-tablespaces --quick --routines --triggers --events --hex-blob \
     --default-character-set=utf8mb4 --set-gtid-purged=OFF \
     "$DB" | gzip -9 > "$TMP"
 
