@@ -18,6 +18,23 @@ Homi is a hotel management system for small Philippine hotels, inns and pension 
 | [docs/GO_LIVE.md](docs/GO_LIVE.md) | Taking a branch live: server setup, the scheduler + queue, backups, verification and the pilot; §11 local server + cloud copy (one writer at a time). |
 | [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md) | You are Claude Code on the office/hotel Linux server: install and deploy Homi on the LAN and run the offline test. |
 | [START_HERE.md](START_HERE.md) | Setup steps and the prompt to run for each phase (for Gab). |
+| [docs/proposals/SELF_SERVICE_MODE.md](docs/proposals/SELF_SERVICE_MODE.md) | Gab mentions "the new plan", self-service, no front desk, online booking, payment gateway, door locks, QR or face access. **Draft, not approved.** |
+
+## Current work: the new plan (self-service mode)
+
+When Gab says "the new plan" (or anything about the client with no front desk), this is what he means. Context from the planning session of 16 Dec 2026:
+
+- **The request:** Gab's boss met a client who wants a hotel with **no front desk**. Guests book and pay online, go straight to the room, and open the door by **QR code or face recognition**.
+- **Already decided:** both hourly and overnight stays, as branch settings; we choose the lock brand; the client accepts the payment gateway fees and lock costs; on site there are guards, a caretaker and housekeepers, but no front desk.
+- **Gab's main worry:** that switching this mode on breaks the reports. The answer is in the proposal: every peso still goes to a shift (an automatic online shift with no drawer), and step 12a goes first, building payment-method lists from the enum, plus a test that fails if a method is missing from any report. The lists named today are in `ReportService.php:135` and `:288`, `Reports/ZPaper.php:62` and `:273`, and `Reports/ShiftReaders.php:238`.
+- **Status:** a proposal only. It adds a phase 12 after v1.0.0 and moves online booking, the payment gateway and remote approval from the PRD's "Later" list into scope.
+
+What to do when Gab brings it up:
+
+1. Read the proposal in full, then check it against the code and docs (TRD, DATABASE_SCHEMA, `ReportService`, `ZPaper`, `CurrentShift`). Tell him what it gets wrong or misses.
+2. Go through the open questions in its §9 with him, and add any that are missing.
+3. List the docs and mockup frames that must change before phase 12 starts (mockup and docs first, then code).
+4. **Write no code for it** until Gab says the plan is approved. Golden rule 1 still applies: phase 12 comes after the open phase 10 boxes unless Gab decides otherwise.
 
 ## Stack
 
