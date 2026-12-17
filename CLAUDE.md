@@ -25,7 +25,8 @@ Homi is a hotel management system for small Philippine hotels, inns and pension 
 When Gab says "the new plan" (or anything about the client with no front desk), this is what he means. Context from the planning session of 16 Dec 2026:
 
 - **The request:** Gab's boss met a client who wants a hotel with **no front desk**. Guests book and pay online, go straight to the room, and open the door by **QR code or face recognition**.
-- **Already decided:** both hourly and overnight stays, as branch settings; we choose the lock brand; the client accepts the payment gateway fees and lock costs; on site there are guards, a caretaker and housekeepers, but no front desk.
+- **Update 17 Dec 2026, the client's real business:** 60 Airbnb-style rental units he owns, in several cities. Guests book only on the Homi site, overnight and multi-night only (defaults 1 night minimum, 2:00 PM check-in, 12:00 NN check-out), online payments only, help by phone. No guard, gate, hourly stays or food; those hotel-version ideas are parked in the proposal's §12.
+- **Already decided:** we choose the lock brand (TTLock-based recommended, one gateway per unit; QR code as the door key, keypad PIN as backup); the client accepts the payment gateway fees and lock costs.
 - **Gab's main worry:** that switching this mode on breaks the reports. The answer is in the proposal: every peso still goes to a shift (an automatic online shift with no drawer), and step 12a goes first, building payment-method lists from the enum, plus a test that fails if a method is missing from any report. The lists named today are in `ReportService.php:135` and `:288`, `Reports/ZPaper.php:62` and `:273`, and `Reports/ShiftReaders.php:238`.
 - **Status:** a proposal only. It adds a phase 12 after v1.0.0 and moves online booking, the payment gateway and remote approval from the PRD's "Later" list into scope.
 
